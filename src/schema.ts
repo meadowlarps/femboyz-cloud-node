@@ -40,6 +40,14 @@ export const XMetaFilesSchema = z.object({
 
 export type XMetaFiles = z.infer<typeof XMetaFilesSchema>
 
+// schema/frontend_direct_upload.md — query of POST /api/v2/direct
+export const DirectQuerySchema = z.object({
+    public: z.enum(["0", "1", "false", "true"]).default("0").transform(v => v === "1" || v === "true"),
+    title: z.string().trim().max(maxTitle).default("")
+})
+
+export type DirectQuery = z.infer<typeof DirectQuerySchema>
+
 // schema/frontend_note_upload.md
 export const NoteUploadSchema = z.object({
     type: z.literal("note"),

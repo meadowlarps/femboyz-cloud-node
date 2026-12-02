@@ -57,6 +57,8 @@ TypeScript Node.js server.
 | GET          | `/api/v2/uploads?ids=A,B`       | Batch upload lookup (up to 100)                      |
 | GET          | `/api/v2/maxfsize`              | Upload limits (or those of `X-Upload-Token`)         |
 | POST         | `/api/v2/udstream`              | File stream upload                                   |
+| POST         | `/api/v2/direct`                | One multipart file (ShareX, screenshot tools, curl)  |
+| GET          | `/api/v2/direct/sharex.sxcu`    | ShareX uploader config for `/api/v2/direct`          |
 | POST         | `/api/v2/ulink`                 | Link upload                                          |
 | POST         | `/api/v2/unote`                 | Text note upload                                     |
 | POST         | `/api/v2/viewed/:id`            | Record a view                                        |
@@ -84,6 +86,7 @@ Full specs live in `schema/`. Don't duplicate them here.
 
 - Public feed (`GET /api/v2/feed`): `schema/frontend_feed.md`. Ranges are start-inclusive, end-exclusive; defaults `s=0&e=20`.
 - File upload (`POST /api/v2/udstream`): raw concatenated file bytes, with a base64 JSON `X-Meta` header listing each file's `filename`, `sha256` and `bytes`. The server splits the stream by `bytes` and verifies each hash.
+- Direct upload (`POST /api/v2/direct`): `schema/frontend_direct_upload.md`. One `multipart/form-data` file; the server hashes it while streaming. Private unless `?public=1`. Fixed `DIRECT_MAX_FILE_SIZE` cap (20 MB); `X-Upload-Token` is ignored. `GET /api/v2/direct/sharex.sxcu` serves the ShareX config (`src/sharex.ts`).
 - Upload tokens (`X-Upload-Token`): `schema/frontend_upload_token.md`.
 - Link upload (`POST /api/v2/ulink`): JSON `{ "type": "link", "link": "..." }`; the server HEAD-pings the URL first.
 - Note upload (`POST /api/v2/unote`): `schema/frontend_note_upload.md`. Text lives in MongoDB.
@@ -114,6 +117,7 @@ See `src/config.ts` for the full list and defaults.
 | `WEBSRV_PORT`                       | HTTP port                                          |
 | `STORAGE_DIR` / `STORAGE_LIMIT_BYTES` | Storage location and hard cap                    |
 | `MAX_FILE_SIZE` / `MIN_FILE_SIZE` / `MAX_FILE_COUNT_PER_UPLOAD` | Default upload limits |
+| `DIRECT_MAX_FILE_SIZE`              | `/api/v2/direct` cap (default 20 MB)               |
 | `BASE_URL`                          | Public base URL, used in OG tags and file URLs     |
 | `AUTH_ADMIN_KEY`                    | Bearer key for `/api/v2/admin/*`                   |
 | `LOGLEVEL`                          | Pino log level                                     |

@@ -95,3 +95,35 @@ export async function parseUploadStream(
 
     return { files, total_bytes }
 }
+
+export type ReceivedSingleFile = ReceivedFile & { sha256: string, bytes: number }
+
+// One file of unknown size (a multipart part): written to a temp file while hashing, so the hash
+// and size are computed here instead of declared up front like parseUploadStream's.
+export async function receiveFileStream(stream: AsyncIterable<unknown>, tmp_dir: string): Promise<ReceivedSingleFile> {
+    const tmp_path = path.join(tmp_dir, `${randomUUID()}.part`)
+    const hash = createHash("sha256")
+    const head: Buffer[] = []
+    let head_bytes = 0
+    let bytes = 0
+    const fh = await fs.open(tmp_path, "wx")
+    try {
+        for await (const raw of stream) {
+            const chunk: Buffer = Buffer.isBuffer(raw) ? raw : Buffer.from(raw as ArrayBuffer)
+            hash.update(chunk)
+            await fh.write(chunk)
+            if (head_bytes < HEAD_BYTES) {
+                const head_part = chunk.subarray(0, HEAD_BYTES - head_bytes)
+                head.push(Buffer.from(head_part))   // copy, so the socket buffer can be freed
+                head_bytes += head_part.length
+            }
+            bytes += chunk.length
+        }
+        await fh.close()
+    } catch (err) {
+        await fh.close().catch(() => {})
+        await fs.rm(tmp_path, { force: true }).catch(() => {})
+        throw err
+    }
+    return { tmp_path, head: Buffer.concat(head), sha256: hash.digest("hex"), bytes }
+}

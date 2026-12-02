@@ -22,6 +22,7 @@ export const envs = {
     MAX_FILE_SIZE:                      Number(process.env.MAX_FILE_SIZE),
     MIN_FILE_SIZE:                      Number(process.env.MIN_FILE_SIZE),
     MAX_FILE_COUNT_PER_UPLOAD:          Number(process.env.MAX_FILE_COUNT_PER_UPLOAD),
+    DIRECT_MAX_FILE_SIZE:               Number(process.env.DIRECT_MAX_FILE_SIZE) || 20_000_000,    // POST /api/v2/direct (screenshots); tokens don't raise it
     MAX_TITLE_LENGTH_PER_UPLOAD:        Number(process.env.MAX_TITLE_LENGTH_PER_UPLOAD),
     MAX_DESC_LENGTH_PER_UPLOAD:         Number(process.env.MAX_DESC_LENGTH_PER_UPLOAD),
     MAX_NOTE_LENGTH:                    Number(process.env.MAX_NOTE_LENGTH) || 100_000,

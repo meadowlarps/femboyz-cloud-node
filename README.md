@@ -39,6 +39,8 @@ Env is read from `.env.${NODE_ENV}` (see `.env.*` for variables: MongoDB connect
 | GET    | `/:id/:fid`                 | Serve raw file by index                                   |
 | GET    | `/api/v2/maxfsize`          | Max accepted upload size right now                        |
 | POST   | `/api/v2/udstream`          | File stream upload (`X-Meta` header + concatenated bytes) |
+| POST   | `/api/v2/direct`            | One multipart file (≤ 20 MB), for ShareX / screenshot tools / curl |
+| GET    | `/api/v2/direct/sharex.sxcu` | ShareX uploader config                                   |
 | POST   | `/api/v2/ulink`             | Link upload (JSON body)                                   |
 | GET    | `/api/v2/admin/uploads`     | (auth) Paginated/searchable upload inventory              |
 | DELETE | `/api/v2/admin/uploads/:id` | (auth) Permanent deletion                                 |

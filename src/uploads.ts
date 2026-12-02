@@ -366,3 +366,11 @@ export function typeClassify(mimes: string[]): "files" | "album" | "playlist" {
     if (groups.size === 1 && groups.has("audio")) return "playlist"
     return "files"
 }
+
+/** A multipart part's filename made safe to store: no directories or control characters, at most 255 chars, never empty. */
+export function directFilenameClean(raw: string | undefined): string {
+    const base = (raw ?? "").split(/[\\/]/).pop() ?? ""
+    const clean = base.replace(/[\u0000-\u001f\u007f]/g, "").trim()
+    if (clean === "" || clean === "." || clean === "..") return "file"
+    return Array.from(clean).slice(0, 255).join("")
+}
