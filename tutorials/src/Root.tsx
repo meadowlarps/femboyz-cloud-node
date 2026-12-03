@@ -7,7 +7,7 @@ import { Curl, IPhone, Linux, MacOS, ShareX } from './videos'
 export const VIDEOS = [
     { id: 'sharex', component: ShareX, frames: 300 },
     { id: 'linux', component: Linux, frames: 300 },
-    { id: 'macos', component: MacOS, frames: 300 },
+    { id: 'macos', component: MacOS, frames: 360 },
     { id: 'iphone', component: IPhone, frames: 270 },
     { id: 'curl', component: Curl, frames: 210 }
 ] as const

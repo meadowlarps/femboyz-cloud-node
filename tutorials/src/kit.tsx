@@ -46,6 +46,7 @@ export const Frame: React.FC<{ children: React.ReactNode; total: number }> = ({ 
     const fade = Math.min(tween(frame, 0, 8), 1 - tween(frame, total - 10, total))
     return (
         <AbsoluteFill style={{ background: C.deep, fontFamily, color: C.text }}>
+            <style>{'*, *::before, *::after { box-sizing: border-box; }'}</style>
             <AbsoluteFill style={{ opacity: fade }}>{children}</AbsoluteFill>
         </AbsoluteFill>
     )
@@ -71,6 +72,49 @@ export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 )
 
 export type Step = { label: string; from: number; to: number }
+export type Cue = { text: string; from: number; to: number }
+
+/** Instead of step labels: progress segments on top, then the step number and the current instruction. */
+export const CueBar: React.FC<{ steps: Step[]; cues: Cue[] }> = ({ steps, cues }) => {
+    const frame = useCurrentFrame()
+    const stepIndex = Math.max(0, steps.findIndex((st) => frame >= st.from && frame < st.to))
+    const cue = cues.find((c) => frame >= c.from && frame < c.to)
+    const show = cue ? tween(frame, cue.from, cue.from + 6) * (1 - tween(frame, cue.to - 4, cue.to)) : 0
+    return (
+        <div style={{ position: 'absolute', left: 0, bottom: 0, width: W, height: BAR, background: C.deep, borderTop: `1px solid ${C.line}` }}>
+            <div style={{ position: 'absolute', left: 0, right: 0, top: -1, height: 4, display: 'grid', gridTemplateColumns: `repeat(${steps.length}, 1fr)`, gap: 4 }}>
+                {steps.map((st) => {
+                    const p = tween(frame, st.from, st.to, Easing.linear)
+                    return (
+                        <span key={st.label} style={{ position: 'relative', background: C.line }}>
+                            <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${p * 100}%`, background: frame < st.to ? C.accent : C.lineStrong }} />
+                        </span>
+                    )
+                })}
+            </div>
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', gap: 16, padding: '0 28px' }}>
+                <span style={{ flex: 'none', display: 'grid', placeItems: 'center', width: 40, height: 40, fontSize: 22, fontWeight: 600, color: '#fff', background: C.accent }}>
+                    {stepIndex + 1}
+                </span>
+                <span
+                    style={{
+                        fontSize: 30,
+                        lineHeight: '36px',
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
+                        opacity: show,
+                        transform: `translateY(${(1 - show) * 6}px)`
+                    }}
+                >
+                    {cue?.text}
+                </span>
+                <span style={{ marginLeft: 'auto', fontSize: 22, color: C.dim }}>
+                    {stepIndex + 1}/{steps.length}
+                </span>
+            </div>
+        </div>
+    )
+}
 
 /** Numbered steps along the bottom; the current one lights up with a filling hairline. */
 export const StepBar: React.FC<{ steps: Step[] }> = ({ steps }) => {
@@ -272,7 +316,7 @@ export const Win: React.FC<{
                 ))}
                 <span style={{ marginLeft: 8 }}>{title}</span>
             </div>
-            <div style={{ position: 'relative', height: h - 38 }}>{children}</div>
+            <div style={{ position: 'relative', height: h - 40 }}>{children}</div>
         </div>
     )
 }
@@ -298,6 +342,7 @@ export const Btn: React.FC<{
                 gap: 10,
                 padding: '12px 20px',
                 fontSize: 18,
+                lineHeight: '22px',
                 fontWeight: 700,
                 color: done ? C.green : variant === 'solid' ? '#fff' : C.accent,
                 background: done ? 'transparent' : variant === 'solid' ? C.accent : 'transparent',
@@ -381,7 +426,7 @@ export const Pasted: React.FC<{ text: string; at: number }> = ({ text, at }) => 
 /** Something on screen worth screenshotting: a little scene of blocks. */
 export const Backdrop: React.FC = () => (
     <div style={{ position: 'absolute', inset: 0 }}>
-        <div style={{ position: 'absolute', left: 90, top: 60, width: 780, height: 410, background: C.panel, border: `1px solid ${C.line}` }}>
+        <div style={{ position: 'absolute', left: 90, top: 69, width: 780, height: 382, background: C.panel, border: `1px solid ${C.line}` }}>
             <div style={{ position: 'absolute', left: 40, top: 40, width: 300, height: 26, background: C.line }} />
             <div style={{ position: 'absolute', left: 40, top: 86, width: 220, height: 14, background: C.line, opacity: 0.6 }} />
             <div style={{ position: 'absolute', left: 40, top: 110, width: 260, height: 14, background: C.line, opacity: 0.6 }} />
@@ -390,7 +435,7 @@ export const Backdrop: React.FC = () => (
                     position: 'absolute',
                     left: 370,
                     top: 40,
-                    width: 370,
+                    width: 368,
                     height: 300,
                     background: `linear-gradient(135deg, ${C.accent} 0%, #5a1030 55%, #241a22 100%)`
                 }}
@@ -453,8 +498,8 @@ export const Toast: React.FC<{ at: number; url?: string }> = ({ at, url = 'fembo
         <div
             style={{
                 position: 'absolute',
-                right: 30,
-                top: 26,
+                right: 28,
+                top: 28,
                 display: 'flex',
                 alignItems: 'center',
                 gap: 16,
@@ -481,14 +526,14 @@ export const Toast: React.FC<{ at: number; url?: string }> = ({ at, url = 'fembo
 export const ShotStep: React.FC<{ keyLabel: string }> = ({ keyLabel }) => (
     <>
         <Backdrop />
-        <Key label={keyLabel} pressAt={14} x={480} y={268} out={22} />
-        <Selection x1={440} y1={95} x2={850} y2={420} from={30} to={58} flashAt={66} />
+        <Key label={keyLabel} pressAt={14} x={480} y={260} out={22} />
+        <Selection x1={447} y1={96} x2={843} y2={424} from={30} to={58} flashAt={66} />
         <Cursor
             path={[
-                { f: 18, x: 440, y: 95 },
-                { f: 30, x: 440, y: 95 },
-                { f: 58, x: 850, y: 420 },
-                { f: 90, x: 850, y: 420 }
+                { f: 18, x: 447, y: 96 },
+                { f: 30, x: 447, y: 96 },
+                { f: 58, x: 843, y: 424 },
+                { f: 90, x: 843, y: 424 }
             ]}
             clicks={[30]}
             hideAfter={66}

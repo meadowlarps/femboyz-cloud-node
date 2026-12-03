@@ -49,12 +49,14 @@
         {
             id: 'macos',
             label: 'macOS',
-            description: 'Copy the command, paste it into a Run Shell Script action in the Shortcuts app and give it a keyboard shortcut, then press it and select an area. The link is copied.',
+            description: 'Copy the command. In the Shortcuts app click plus, add a Run Shell Script action and paste the command into it. Open Details and add a keyboard shortcut. Press it and select an area; the link is copied. Shortcuts needs Settings, Advanced, Allow Running Scripts turned on once.',
             action: {
                 kind: 'copy',
                 label: 'Copy command',
                 text: `rm -f /tmp/shot.png; screencapture -i /tmp/shot.png && curl -sF file=@/tmp/shot.png ${directUrl} | grep -o '"url":"[^"]*' | cut -d'"' -f4 | tr -d '\\n' | pbcopy`
-            }
+            },
+            // Run Shell Script refuses to run until this is on
+            hint: 'Turn on Shortcuts → Settings → Advanced → Allow Running Scripts'
         },
         {
             id: 'iphone',
@@ -272,10 +274,12 @@
         border: 1px solid #3a3437;
     }
 
+    /* the hint sits beside the button, or under it when there's no room */
     .actions {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 0.75rem;
+        gap: 0.5rem 0.75rem;
         min-height: 2.6rem;
     }
 
@@ -298,8 +302,10 @@
     }
 
     .hint {
+        flex: 1 1 13rem;
         color: #8a8285;
         font-size: 0.78rem;
+        line-height: 1.4;
     }
 
     /* the trigger is a small square here: span the whole header instead */
