@@ -1,103 +1,86 @@
 <script lang="ts">
-    // Header dropdown: screenshot tools set up for POST /api/v2/direct (schema/frontend_direct_upload.md)
+    // Header dropdown: screenshot tools set up for POST /api/v2/direct (schema/frontend_direct_upload.md).
+    // Each tool is a looping micro tutorial from tutorials/ (Remotion) plus one action.
+    import { onMount } from 'svelte'
     import { page } from '$app/state'
-    import { slide } from 'svelte/transition'
+    import { fade } from 'svelte/transition'
     import CopyTextButton from '$lib/CopyTextButton.svelte'
 
-    type Step = { text: string; code?: string; copyLabel?: string }
-    type Uploader = { id: string; name: string; platforms: string; oneClick?: boolean; steps: Step[] }
+    type ToolId = 'sharex' | 'linux' | 'macos' | 'iphone' | 'curl'
+    type Tool = {
+        id: ToolId
+        label: string
+        /** what the video shows, for screen readers */
+        description: string
+        action: { kind: 'download'; href: string; label: string } | { kind: 'copy'; text: string; label: string }
+        hint?: string
+    }
 
     let open = $state(false)
-    let expanded = $state<string | null>('sharex')
+    let current = $state<ToolId>('sharex')
     let root = $state<HTMLDivElement>()
     let trigger = $state<HTMLButtonElement>()
+    let reducedMotion = $state(false)
 
     // Absolute even when VITE_API_ENDPOINT is empty (same origin), since it ends up in other apps.
     // The panel only renders after a click, so page.url.origin is always the browser's.
     const apiBase = $derived(new URL((import.meta.env.VITE_API_ENDPOINT ?? '').replace(/\/$/, '') + '/', page.url.origin))
     const directUrl = $derived(new URL('api/v2/direct', apiBase).toString())
-    const sxcuUrl = $derived(new URL('api/v2/direct/sharex.sxcu', apiBase).toString())
 
-    const uploaders: Uploader[] = $derived([
+    // grep/cut instead of jq so nothing extra needs installing; the reply is {"id","type","url","raw_url"}
+    const tools: Tool[] = $derived([
         {
             id: 'sharex',
-            name: 'ShareX',
-            platforms: 'Windows',
-            oneClick: true,
-            steps: [
-                { text: 'Open the downloaded file. ShareX 15 or newer adds femboyz.cloud as a custom uploader.' },
-                { text: 'If it asks, make it your image and file uploader. Otherwise pick it under Destinations → Image uploader → Custom image uploader.' },
-                { text: 'Or import it by URL: Destinations → Custom uploader settings → Import → From URL.', code: sxcuUrl, copyLabel: 'Copy URL' }
-            ]
+            label: 'ShareX',
+            description: 'Download the ShareX config, open it and accept femboyz.cloud as your uploader, then press Print Screen and select an area. The link is copied.',
+            action: { kind: 'download', href: new URL('api/v2/direct/sharex.sxcu', apiBase).toString(), label: 'Download ShareX config' }
         },
         {
-            id: 'flameshot',
-            name: 'Flameshot',
-            platforms: 'Linux',
-            steps: [
-                { text: 'Needs curl, jq and xclip (swap xclip for wl-copy on Wayland).' },
-                {
-                    text: 'Bind this command to a keyboard shortcut. Select an area and the link lands in your clipboard.',
-                    code: `sh -c 'flameshot gui --raw > /tmp/shot.png && [ -s /tmp/shot.png ] && curl -sF file=@/tmp/shot.png ${directUrl} | jq -r ".url // .error" | xclip -selection clipboard'`
-                }
-            ]
-        },
-        {
-            id: 'grim',
-            name: 'grim + slurp',
-            platforms: 'Linux, Wayland',
-            steps: [
-                { text: 'For sway, Hyprland and other wlroots compositors. Needs curl, jq and wl-clipboard.' },
-                {
-                    text: 'Bind it in your compositor config, e.g. bindsym Print exec … in sway.',
-                    code: `sh -c 'grim -g "$(slurp)" /tmp/shot.png && curl -sF file=@/tmp/shot.png ${directUrl} | jq -r ".url // .error" | wl-copy'`
-                }
-            ]
+            id: 'linux',
+            label: 'Linux',
+            description: 'Copy the command, add it as a custom keyboard shortcut, then press that key and select an area. The link is copied.',
+            action: {
+                kind: 'copy',
+                label: 'Copy command',
+                text: `sh -c 'flameshot gui --raw > /tmp/shot.png && [ -s /tmp/shot.png ] && curl -sF file=@/tmp/shot.png ${directUrl} | grep -o "\\"url\\":\\"[^\\"]*" | cut -d\\" -f4 | tr -d "\\n" | if [ -n "$WAYLAND_DISPLAY" ]; then wl-copy; else xclip -selection clipboard; fi'`
+            },
+            hint: 'Flameshot, curl, xclip or wl-copy'
         },
         {
             id: 'macos',
-            name: 'Screenshot shortcut',
-            platforms: 'macOS',
-            steps: [
-                { text: 'In the Shortcuts app, make a shortcut with a single Run Shell Script action and paste this. Then give it a keyboard shortcut in its details.' },
-                {
-                    text: 'It uses the built-in screencapture and copies the link.',
-                    code: `rm -f /tmp/shot.png; screencapture -i /tmp/shot.png && [ -f /tmp/shot.png ] && curl -sF file=@/tmp/shot.png ${directUrl} | sed -n 's/.*"url":"\\([^"]*\\)".*/\\1/p' | pbcopy`
-                }
-            ]
+            label: 'macOS',
+            description: 'Copy the command, paste it into a Run Shell Script action in the Shortcuts app and give it a keyboard shortcut, then press it and select an area. The link is copied.',
+            action: {
+                kind: 'copy',
+                label: 'Copy command',
+                text: `rm -f /tmp/shot.png; screencapture -i /tmp/shot.png && curl -sF file=@/tmp/shot.png ${directUrl} | grep -o '"url":"[^"]*' | cut -d'"' -f4 | tr -d '\\n' | pbcopy`
+            }
         },
         {
-            id: 'upic',
-            name: 'uPic',
-            platforms: 'macOS',
-            steps: [
-                { text: 'Add a Custom host and set API URL to:', code: directUrl, copyLabel: 'Copy URL' },
-                { text: 'Request method POST, file field name file, and URL path:', code: '["url"]', copyLabel: 'Copy' }
-            ]
-        },
-        {
-            id: 'shortcuts',
-            name: 'Shortcuts',
-            platforms: 'iPhone, iPad',
-            steps: [
-                { text: 'Make a shortcut that starts with Take Screenshot or Select Photos.' },
-                { text: 'Add Get Contents of URL with this URL. Under Show More set Method to POST, Request Body to Form, and add a File field named file holding the screenshot.', code: directUrl, copyLabel: 'Copy URL' },
-                { text: 'Then Get Dictionary Value for the key url, and Copy to Clipboard.' }
-            ]
+            id: 'iphone',
+            label: 'iPhone',
+            description: 'In Shortcuts, chain Take Screenshot, Get Contents of URL (this URL, POST, Form with a File field named file), Get Dictionary Value for url, and Copy to Clipboard. Run it and the link is copied.',
+            action: { kind: 'copy', label: 'Copy URL', text: directUrl }
         },
         {
             id: 'curl',
-            name: 'curl',
-            platforms: 'Scripts, anything else',
-            steps: [
-                { text: 'Send one file as multipart/form-data. The reply is JSON with url (the upload page) and raw_url (the file itself).', code: `curl -F file=@shot.png ${directUrl}` }
-            ]
+            label: 'curl',
+            description: 'Upload one file with curl -F file=@shot.png to this URL. The JSON reply has the link in url.',
+            action: { kind: 'copy', label: 'Copy command', text: `curl -F file=@shot.png ${directUrl}` }
         }
     ])
 
-    function toggle() {
-        open = !open
-    }
+    const tool = $derived(tools.find((t) => t.id === current) ?? tools[0]!)
+    const index = $derived(tools.findIndex((t) => t.id === current))
+
+    onMount(() => {
+        reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+        // start on the tab for this device
+        const ua = navigator.userAgent
+        if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) current = 'iphone'
+        else if (/Mac OS X|Macintosh/.test(ua)) current = 'macos'
+        else if (/Linux|X11|CrOS/.test(ua) && !/Android/.test(ua)) current = 'linux'
+    })
 
     function close(focusTrigger = false) {
         open = false
@@ -110,6 +93,15 @@
 
     function onWindowKeydown(event: KeyboardEvent) {
         if (open && event.key === 'Escape') close(true)
+    }
+
+    function onTabKeydown(event: KeyboardEvent) {
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+        if (!step) return
+        event.preventDefault()
+        const next = tools[(index + step + tools.length) % tools.length]!
+        current = next.id
+        root?.querySelector<HTMLButtonElement>(`#screenshots-tab-${next.id}`)?.focus()
     }
 
     // close when the page changes underneath (e.g. back/forward)
@@ -130,7 +122,7 @@
         aria-label="Screenshots"
         aria-expanded={open}
         aria-controls="screenshots-panel"
-        onclick={toggle}
+        onclick={() => open = !open}
     >
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8" />
@@ -143,58 +135,58 @@
     </button>
 
     {#if open}
-        <div class="panel" id="screenshots-panel" role="region" aria-label="Screenshot uploaders" transition:slide={{ duration: 180 }}>
-            <p class="intro">
-                Upload screenshots straight from your screenshot tool. They stay unlisted: only people with the link see them.
-            </p>
-
-            <ul class="uploaders">
-                {#each uploaders as uploader (uploader.id)}
-                    {@const isOpen = expanded === uploader.id}
-                    <li class:open={isOpen}>
-                        <button
-                            class="row"
-                            type="button"
-                            aria-expanded={isOpen}
-                            aria-controls="uploader-{uploader.id}"
-                            onclick={() => expanded = isOpen ? null : uploader.id}
-                        >
-                            <span class="name">{uploader.name}</span>
-                            <span class="platforms">{uploader.platforms}</span>
-                            {#if uploader.oneClick}<span class="badge">One-click</span>{/if}
-                            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-                        </button>
-
-                        {#if isOpen}
-                            <div class="body" id="uploader-{uploader.id}" transition:slide={{ duration: 160 }}>
-                                {#if uploader.id === 'sharex'}
-                                    <a class="fb-button download" href={sxcuUrl} download>
-                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" /></svg>
-                                        Download ShareX config
-                                    </a>
-                                {/if}
-                                <ol>
-                                    {#each uploader.steps as step, index (index)}
-                                        <li>
-                                            <p>{step.text}</p>
-                                            {#if step.code}
-                                                <div class="code">
-                                                    <code>{step.code}</code>
-                                                    <CopyTextButton text={step.code} label={step.copyLabel ?? 'Copy command'} />
-                                                </div>
-                                            {/if}
-                                        </li>
-                                    {/each}
-                                </ol>
-                            </div>
-                        {/if}
-                    </li>
+        <div class="panel" id="screenshots-panel" role="region" aria-label="Screenshot uploaders" transition:fade={{ duration: 140 }}>
+            <div class="tabs" role="tablist" aria-label="Screenshot tool" style:--count={tools.length} style:--index={index}>
+                <span class="indicator" aria-hidden="true"></span>
+                {#each tools as t (t.id)}
+                    <button
+                        id="screenshots-tab-{t.id}"
+                        class="tab"
+                        class:active={t.id === current}
+                        type="button"
+                        role="tab"
+                        aria-selected={t.id === current}
+                        aria-controls="screenshots-tabpanel"
+                        tabindex={t.id === current ? 0 : -1}
+                        onclick={() => current = t.id}
+                        onkeydown={onTabKeydown}
+                    >{t.label}</button>
                 {/each}
-            </ul>
+            </div>
 
-            <p class="note">
-                To post to the public gallery instead, add <code>?public=1</code> to the upload URL.
-            </p>
+            <div class="tabpanel" id="screenshots-tabpanel" role="tabpanel" aria-labelledby="screenshots-tab-{tool.id}">
+                {#key tool.id}
+                    <!-- silent animation, described by aria-label -->
+                    <!-- svelte-ignore a11y_media_has_caption -->
+                    <video
+                        class="tutorial"
+                        src="/tutorials/{tool.id}.mp4"
+                        poster="/tutorials/{tool.id}.jpg"
+                        aria-label={tool.description}
+                        autoplay={!reducedMotion}
+                        controls={reducedMotion}
+                        muted
+                        loop
+                        playsinline
+                        preload="auto"
+                        in:fade={{ duration: 160 }}
+                    ></video>
+                {/key}
+
+                <div class="actions">
+                    {#if tool.action.kind === 'download'}
+                        <a class="fb-button download" href={tool.action.href} download>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" /></svg>
+                            {tool.action.label}
+                        </a>
+                    {:else}
+                        {#key tool.id}
+                            <CopyTextButton text={tool.action.text} label={tool.action.label} />
+                        {/key}
+                    {/if}
+                    {#if tool.hint}<span class="hint">{tool.hint}</span>{/if}
+                </div>
+            </div>
         </div>
     {/if}
 </div>
@@ -215,112 +207,82 @@
         top: calc(100% + 0.75rem);
         right: 0;
         z-index: 60;
-        width: min(30rem, calc(100vw - 3rem));
-        max-height: calc(100dvh - 9rem);
-        overflow-y: auto;
-        overscroll-behavior: contain;
+        width: min(28rem, calc(100vw - 3rem));
         box-sizing: border-box;
-        padding: 1rem;
-        color: #d9d3d5;
+        padding: 0.75rem;
         background: #1b1a1a;
         border: 1px solid #5b5357;
         box-shadow: 0 1.5rem 3rem #0009;
-        font-size: 0.9rem;
-        line-height: 1.45;
-        text-align: left;
     }
 
-    p {
-        margin: 0;
+    /* same sliding pill as the Files / Link / Note switch */
+    .tabs {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(var(--count), 1fr);
+        padding: 4px;
+        border: 1px solid #3b3538;
+        background: #171515;
     }
 
-    .intro {
-        margin-bottom: 0.85rem;
-        color: #9e9699;
+    .indicator {
+        position: absolute;
+        top: 4px;
+        bottom: 4px;
+        left: 4px;
+        width: calc((100% - 8px) / var(--count));
+        background: var(--color-accent);
+        transform: translateX(calc(var(--index) * 100%));
+        transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .uploaders {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-        border-top: 1px solid #3a3437;
+    .tab {
+        position: relative;
+        padding: 0.35rem 0;
+        border: none;
+        background: none;
+        color: #8a8385;
+        font: inherit;
+        font-size: 0.8rem;
+        cursor: pointer;
+        transition: color 0.15s;
     }
 
-    .uploaders > li {
-        border-bottom: 1px solid #3a3437;
+    .tab:hover,
+    .tab.active {
+        color: #fff;
     }
 
-    .row {
+    .tab:focus-visible {
+        outline: 1px solid #fff;
+        outline-offset: -1px;
+    }
+
+    .tabpanel {
+        display: grid;
+        gap: 0.75rem;
+        margin-top: 0.75rem;
+    }
+
+    .tutorial {
+        display: block;
+        width: 100%;
+        aspect-ratio: 960 / 600;
+        background: #121111;
+        border: 1px solid #3a3437;
+    }
+
+    .actions {
         display: flex;
         align-items: center;
-        gap: 0.6rem;
-        width: 100%;
-        padding: 0.75rem 0.25rem;
-        color: #d9d3d5;
-        background: none;
-        border: none;
-        font: inherit;
-        text-align: left;
-        cursor: pointer;
-        transition: color 0.2s ease-out;
-    }
-
-    .row:hover,
-    .row:focus-visible,
-    .open .row {
-        color: #fff;
-        outline: none;
-    }
-
-    .row:focus-visible .name {
-        text-decoration: underline;
-        text-underline-offset: 0.2em;
-    }
-
-    .name {
-        font-weight: 600;
-    }
-
-    .platforms {
-        color: #8a8285;
-        font-size: 0.82rem;
-    }
-
-    .badge {
-        padding: 0.1rem 0.45rem;
-        color: #7dd3a7;
-        border: 1px solid #7dd3a780;
-        font-size: 0.72rem;
-        letter-spacing: 0.03em;
-        white-space: nowrap;
-    }
-
-    .chevron {
-        width: 1rem;
-        height: 1rem;
-        margin-left: auto;
-        flex: none;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.6;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-        transition: transform 0.2s ease-out;
-    }
-
-    .open .chevron {
-        transform: rotate(180deg);
-    }
-
-    .body {
-        padding: 0 0.25rem 1rem;
+        gap: 0.75rem;
+        min-height: 2.6rem;
     }
 
     .download {
         display: inline-flex;
         align-items: center;
         gap: 0.5rem;
-        margin-bottom: 0.85rem;
         padding: 0.6rem 0.9rem;
         font-size: 0.88rem;
     }
@@ -335,54 +297,9 @@
         stroke-linejoin: round;
     }
 
-    ol {
-        display: grid;
-        gap: 0.7rem;
-        margin: 0;
-        padding-left: 1.2rem;
-    }
-
-    ol > li::marker {
+    .hint {
         color: #8a8285;
-    }
-
-    .code {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.5rem;
-        margin-top: 0.45rem;
-    }
-
-    code {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.8rem;
-    }
-
-    .code code {
-        flex: 1;
-        min-width: 0;
-        padding: 0.5rem 0.6rem;
-        color: #f4f4f4;
-        background: #121111;
-        border: 1px solid #3a3437;
-        overflow-wrap: anywhere;
-        user-select: all;
-    }
-
-    .code :global(.copy-text) {
-        flex: none;
-        padding: 0.45rem 0.7rem;
-        font-size: 0.8rem;
-    }
-
-    .note {
-        margin-top: 0.85rem;
-        color: #8a8285;
-        font-size: 0.82rem;
-    }
-
-    .note code {
-        color: #d9d3d5;
+        font-size: 0.78rem;
     }
 
     /* the trigger is a small square here: span the whole header instead */
@@ -396,16 +313,10 @@
             right: 0;
             width: auto;
             top: calc(100% + 0.5rem);
-            max-height: calc(100dvh - 7rem);
-        }
-
-        .code {
-            flex-direction: column;
-            align-items: stretch;
         }
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .chevron { transition: none; }
+        .indicator { transition: none; }
     }
 </style>
