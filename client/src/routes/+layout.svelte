@@ -4,6 +4,7 @@
 	import logo from '$lib/assets/logo.webp'
 	import logoMini from '$lib/assets/logo-mini.webp'
 	import AlertStack from '$lib/AlertStack.svelte'
+	import ScreenshotsMenu from '$lib/ScreenshotsMenu.svelte'
 	import { page } from '$app/state'
 	import { env } from '$env/dynamic/public'
 
@@ -32,6 +33,7 @@
 
 		{#if home}
 			<nav class="header-buttons" aria-label="Main navigation">
+				<ScreenshotsMenu />
 				<a class="header-button" href={mailUrl} aria-label="Mail">
 					<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
 						<rect x="3" y="5" width="18" height="14" rx="1" />
@@ -87,6 +89,8 @@
 		margin: 1.5rem 1.5rem 0;
 		padding-bottom: 1.5rem;
 		border-bottom: 1px solid #3a3437;
+		/* the Screenshots panel spans it on narrow screens */
+		position: relative;
 	}
 
 	.brand {
@@ -127,8 +131,9 @@
 		gap: 0.75rem;
 	}
 
-	/* line icon and label: no fill, gray border; border, icon and label turn white on hover */
-	.header-button {
+	/* line icon and label: no fill, gray border; border, icon and label turn white on hover.
+	   :global so the ScreenshotsMenu trigger shares them */
+	.header-buttons :global(.header-button) {
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -141,11 +146,14 @@
 		font-size: 0.95rem;
 		letter-spacing: 0.02em;
 		text-decoration: none;
+		font-family: inherit;
+		background: none;
+		cursor: pointer;
 		transition: color 0.2s ease-out, border-color 0.2s ease-out;
 	}
 
-	.header-button:hover,
-	.header-button:focus-visible {
+	.header-buttons :global(.header-button:hover),
+	.header-buttons :global(.header-button:focus-visible) {
 		color: #fff;
 		border-color: #fff;
 		outline: none;
@@ -187,12 +195,12 @@
 		}
 
 		/* icon-only squares */
-		.header-button {
+		.header-buttons :global(.header-button) {
 			width: 3rem;
 			height: 3rem;
 		}
 
-		.header-button span {
+		.header-buttons :global(.header-button span) {
 			display: none;
 		}
 	}
