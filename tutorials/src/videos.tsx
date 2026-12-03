@@ -114,7 +114,7 @@ const MiniSite: React.FC = () => (
                 }}
             >
                 <div style={{ height: 35, display: 'flex', padding: 3, border: `1px solid ${C.line}`, background: C.deep, fontSize: 13 }}>
-                    {['ShareX', 'Linux', 'macOS', 'iPhone', 'curl'].map((t, i) => (
+                    {['ShareX', 'Linux', 'macOS', 'iPhone'].map((t, i) => (
                         <span key={t} style={{ flex: 1, display: 'grid', placeItems: 'center', background: i === 0 ? C.accent : 'none', color: i === 0 ? '#fff' : C.dim }}>
                             {t}
                         </span>
@@ -204,38 +204,38 @@ export const Linux: React.FC = () => (
 // macOS: copy the command, build a Shortcut around it, give it a key, screenshot.
 export const MacOS: React.FC = () => (
     <Tutorial
-        total={360}
+        total={420}
         steps={[
             { label: 'Copy', from: 0, to: 70 },
-            { label: 'Add script', from: 70, to: 170 },
-            { label: 'Hotkey', from: 170, to: 250 },
-            { label: 'Screenshot', from: 250, to: 360 }
+            { label: 'Add script', from: 70, to: 230 },
+            { label: 'Hotkey', from: 230, to: 310 },
+            { label: 'Screenshot', from: 310, to: 420 }
         ]}
         cues={[
             { text: 'Copy the command', from: 0, to: 70 },
-            { text: 'Open the Shortcuts app, click ＋', from: 70, to: 106 },
-            { text: 'Add “Run Shell Script”', from: 106, to: 140 },
-            { text: 'Paste the command into it', from: 140, to: 170 },
-            { text: 'Open ⓘ Details', from: 170, to: 206 },
-            { text: 'Add Keyboard Shortcut, press keys', from: 206, to: 250 },
-            { text: 'Press ⌃⇧2, drag a box', from: 250, to: 322 },
-            { text: 'The link is on your clipboard', from: 322, to: 360 }
+            { text: 'Open the Shortcuts app, click ＋', from: 70, to: 110 },
+            { text: 'Search “Run Shell Script”, add it', from: 110, to: 190 },
+            { text: 'Paste the command into it', from: 190, to: 230 },
+            { text: 'Open ⓘ Details', from: 230, to: 266 },
+            { text: 'Add Keyboard Shortcut, press keys', from: 266, to: 310 },
+            { text: 'Press ⌃⇧2, drag a box', from: 310, to: 382 },
+            { text: 'The link is on your clipboard', from: 382, to: 420 }
         ]}
     >
         <Sequence durationInFrames={70}>
             <CopyStep cmd={MAC_CMD} />
         </Sequence>
-        <Sequence from={70} durationInFrames={100}>
-            <Camera shots={[{ f: 0, x: 480, y: 280, z: 1.2 }, { f: 30, x: 480, y: 280, z: 1.2 }, { f: 44, x: 580, y: 270, z: 1.35 }, { f: 64, x: 580, y: 270, z: 1.35 }, { f: 76, x: 420, y: 300, z: 1.45 }]}>
+        <Sequence from={70} durationInFrames={160}>
+            <Camera shots={[{ f: 0, x: 480, y: 280, z: 1.2 }, { f: 44, x: 480, y: 280, z: 1.2 }, { f: 62, x: 580, y: 270, z: 1.35 }, { f: 108, x: 580, y: 270, z: 1.35 }, { f: 124, x: 420, y: 300, z: 1.45 }]}>
                 <MacScriptStep />
             </Camera>
         </Sequence>
-        <Sequence from={170} durationInFrames={80}>
+        <Sequence from={230} durationInFrames={80}>
             <Camera shots={[{ f: 0, x: 420, y: 300, z: 1.45 }, { f: 12, x: 500, y: 290, z: 1.2 }]}>
                 <MacHotkeyStep />
             </Camera>
         </Sequence>
-        <Sequence from={250}>
+        <Sequence from={310}>
             <ShotStep keyLabel="⌃+⇧+2" />
         </Sequence>
     </Tutorial>
@@ -311,14 +311,14 @@ const ScriptBlock: React.FC<{ at: number; pasteAt: number; focusFrom?: number }>
 
 const MacScriptStep: React.FC = () => {
     const frame = useCurrentFrame()
-    const editor = frame >= 24
+    const editor = frame >= 40
     return (
         <>
             <Win x={MAC.x} y={MAC.y} w={MAC.w} h={MAC.h} title="Shortcuts">
                 {!editor ? (
                     <>
                         <Toolbar title="All Shortcuts">
-                            <ToolbarButton glyph="＋" pressAt={18} />
+                            <ToolbarButton glyph="＋" pressAt={30} />
                         </Toolbar>
                         <div style={{ position: 'absolute', left: 28, top: 80, display: 'flex', gap: 16 }}>
                             {['Timer', 'Notes', 'Music'].map((t) => (
@@ -333,18 +333,18 @@ const MacScriptStep: React.FC = () => {
                         <Toolbar title="New Shortcut">
                             <ToolbarButton glyph="ⓘ" pressAt={999} />
                         </Toolbar>
-                        <ScriptBlock at={62} pasteAt={80} focusFrom={76} />
-                        {frame < 62 && (
+                        <ScriptBlock at={108} pasteAt={134} focusFrom={128} />
+                        {frame < 108 && (
                             <div style={{ position: 'absolute', left: 28, top: 80, width: 402, height: 168, display: 'grid', placeItems: 'center', fontSize: 16, color: C.dim, border: `1px dashed ${C.line}` }}>
                                 Add actions from the right
                             </div>
                         )}
                         <SidePanel>
-                            <div style={{ height: 40, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', fontSize: 16, background: C.deep, border: `1px solid ${frame >= 40 && frame < 62 ? C.accent : C.line}` }}>
+                            <div style={{ height: 40, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', fontSize: 16, background: C.deep, border: `1px solid ${frame >= 62 && frame < 108 ? C.accent : C.line}` }}>
                                 <span style={{ color: C.dim }}>⌕</span>
-                                {frame >= 40 ? <Typed text="Run Shell" at={42} cps={36} caret={frame < 62} /> : <span style={{ color: C.dim }}>Search for apps and actions</span>}
+                                {frame >= 62 ? <Typed text="Run Shell" at={66} cps={18} caret={frame < 108} /> : <span style={{ color: C.dim }}>Search actions</span>}
                             </div>
-                            {frame >= 50 && (
+                            {frame >= 84 && (
                                 <div
                                     style={{
                                         marginTop: 12,
@@ -355,11 +355,11 @@ const MacScriptStep: React.FC = () => {
                                         padding: '0 12px',
                                         fontSize: 16,
                                         fontWeight: 600,
-                                        background: frame >= 60 && frame < 66 ? C.accent : C.panel,
+                                        background: frame >= 104 && frame < 112 ? C.accent : C.panel,
                                         border: `1px solid ${C.line}`
                                     }}
                                 >
-                                    <span style={{ color: frame >= 60 && frame < 66 ? '#fff' : C.accent, fontFamily: monoFamily }}>›_</span> Run Shell Script
+                                    <span style={{ color: frame >= 104 && frame < 112 ? '#fff' : C.accent, fontFamily: monoFamily }}>›_</span> Run Shell Script
                                 </div>
                             )}
                         </SidePanel>
@@ -369,18 +369,18 @@ const MacScriptStep: React.FC = () => {
             <Cursor
                 path={[
                     { f: 0, x: 480, y: 420 },
-                    { f: 14, x: 805, y: 149 },
-                    { f: 28, x: 805, y: 149 },
-                    { f: 38, x: 700, y: 211 },
-                    { f: 48, x: 700, y: 211 },
-                    { f: 56, x: 700, y: 265 },
-                    { f: 64, x: 700, y: 265 },
-                    { f: 72, x: 350, y: 309 },
-                    { f: 100, x: 350, y: 309 }
+                    { f: 24, x: 805, y: 149 },
+                    { f: 44, x: 805, y: 149 },
+                    { f: 58, x: 700, y: 211 },
+                    { f: 88, x: 700, y: 211 },
+                    { f: 100, x: 700, y: 265 },
+                    { f: 112, x: 700, y: 265 },
+                    { f: 124, x: 350, y: 309 },
+                    { f: 160, x: 350, y: 309 }
                 ]}
-                clicks={[18, 40, 60, 76]}
+                clicks={[30, 62, 104, 128]}
             />
-            {frame >= 78 && frame < 92 && (
+            {frame >= 130 && frame < 150 && (
                 <div style={{ position: 'absolute', left: 372, top: 330 }}>
                     <Cap k="⌘" />
                     <span style={{ display: 'inline-block', width: 6 }} />
@@ -404,7 +404,7 @@ const MacHotkeyStep: React.FC = () => {
                 <ScriptBlock at={-10} pasteAt={-10} />
                 <SidePanel>
                     {!details ? (
-                        <div style={{ fontSize: 16, color: C.dim }}>Search for apps and actions</div>
+                        <div style={{ fontSize: 16, color: C.dim }}>Search actions</div>
                     ) : (
                         <>
                             <div style={{ fontSize: 16, lineHeight: '20px', fontWeight: 600 }}>Details</div>
@@ -675,68 +675,5 @@ const Tap: React.FC<{ at: number; x: number; y: number }> = ({ at, x, y }) => {
                 />
             )}
         </>
-    )
-}
-
-// curl: run it, read the link.
-export const Curl: React.FC = () => {
-    const frame = useCurrentFrame()
-    const cmd = 'curl -F file=@shot.png https://femboyz.cloud/api/v2/direct'
-    const lines: [string, string][] = [
-        ['id', '"7111HNKA"'],
-        ['type', '"album"'],
-        ['url', '"https://femboyz.cloud/7111HNKA"'],
-        ['raw_url', '"https://femboyz.cloud/7111HNKA/0"']
-    ]
-    const hl = tween(frame, 120, 132)
-    return (
-        <Tutorial
-            total={210}
-            steps={[
-                { label: 'Upload', from: 0, to: 120 },
-                { label: 'Get the link', from: 120, to: 210 }
-            ]}
-            cues={[
-                { text: 'Send the file with curl', from: 0, to: 120 },
-                { text: 'The link is in "url"', from: 120, to: 210 }
-            ]}
-        >
-            <Camera shots={[{ f: 0, x: 450, y: 150, z: 1.3 }, { f: 70, x: 450, y: 150, z: 1.3 }, { f: 110, x: 450, y: 212, z: 1.3 }]}>
-            <Win x={70} y={60} w={W - 140} h={400} title="Terminal">
-                <div style={{ padding: 28, fontFamily: monoFamily, fontSize: 19, lineHeight: 1.6 }}>
-                    <div>
-                        <span style={{ color: C.accent }}>$ </span>
-                        <Typed text={cmd} at={6} cps={34} caret={frame < 74} />
-                    </div>
-                    {frame >= 80 && (
-                        <div style={{ color: C.muted }}>
-                            {'{'}
-                            {lines.map(([k, v], i) => {
-                                const isUrl = k === 'url'
-                                return (
-                                    <div
-                                        key={k}
-                                        style={{
-                                            width: 'fit-content',
-                                            marginLeft: 18,
-                                            padding: '0 6px',
-                                            opacity: tween(frame, 80 + i * 4, 86 + i * 4),
-                                            color: isUrl ? (hl > 0 ? C.green : C.text) : C.muted,
-                                            background: isUrl ? `rgba(125, 211, 167, ${0.14 * hl})` : 'none',
-                                            outline: isUrl && hl > 0 ? `1px solid rgba(125, 211, 167, ${hl})` : 'none'
-                                        }}
-                                    >
-                                        "{k}": {v}
-                                        {i < lines.length - 1 ? ',' : ''}
-                                    </div>
-                                )
-                            })}
-                            {'}'}
-                        </div>
-                    )}
-                </div>
-            </Win>
-            </Camera>
-        </Tutorial>
     )
 }

@@ -6,7 +6,7 @@
     import { fade } from 'svelte/transition'
     import CopyTextButton from '$lib/CopyTextButton.svelte'
 
-    type ToolId = 'sharex' | 'linux' | 'macos' | 'iphone' | 'curl'
+    type ToolId = 'sharex' | 'linux' | 'macos' | 'iphone'
     type Tool = {
         id: ToolId
         label: string
@@ -63,12 +63,6 @@
             label: 'iPhone',
             description: 'In Shortcuts, chain Take Screenshot, Get Contents of URL (this URL, POST, Form with a File field named file), Get Dictionary Value for url, and Copy to Clipboard. Run it and the link is copied.',
             action: { kind: 'copy', label: 'Copy URL', text: directUrl }
-        },
-        {
-            id: 'curl',
-            label: 'curl',
-            description: 'Upload one file with curl -F file=@shot.png to this URL. The JSON reply has the link in url.',
-            action: { kind: 'copy', label: 'Copy command', text: `curl -F file=@shot.png ${directUrl}` }
         }
     ])
 
