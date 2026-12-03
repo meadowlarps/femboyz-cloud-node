@@ -1,7 +1,7 @@
 import { ERROR_LOG_PATH, errorFileLogger, scope }       from "./logger.js"
 import { shutdownUnexpectedly }                         from "./utils.js"
 import { clientStatus, httpError, issueMessage, publicErrorMessage } from "./httpError.js"
-import { NoteUploadSchema, XMetaFilesSchema, type XMetaFiles, type StorageDBUploadInstance, type UploadTokenDB } from "./schema.js"
+import { DirectQuerySchema, NoteUploadSchema, XMetaFilesSchema, type DirectQuery, type XMetaFiles, type StorageDBUploadInstance, type UploadTokenDB } from "./schema.js"
 import { receiveUploadReturnID,
     receiveLinkReturnID,
     receiveNoteReturnID,
@@ -12,9 +12,10 @@ import { receiveUploadReturnID,
     getAdminUploadPage,
     deleteUploadByID,
     incrementFileDownload,
-    incrementUploadView }                              from "./uploads.js"
+    incrementUploadView,
+    directFilenameClean }                              from "./uploads.js"
 import { createFileReadStream, getIncomingDir, getStorageFree, getStorageLimit, getStorageUsage, isThereEnoughStorageFor, storage_release, storage_reserve } from "./storage.js"
-import { parseUploadStream, type ReceivedFile }         from "./stream.js"
+import { parseUploadStream, receiveFileStream, type ReceivedFile } from "./stream.js"
 import { adminAuthStatus,
     authBlockRemainingMs,
     clearAuthFailures,
@@ -55,13 +56,16 @@ import Fastify, {
     type FastifyRequest,
     type FastifyReply }     from "fastify"
 import cors from "@fastify/cors"
+import multipart from "@fastify/multipart"
 import { account_routes_register } from "./accountApi.js"
+import { sharexConfig, sharexFilename } from "./sharex.js"
                 
 declare module "fastify" {
     interface FastifyRequest {
         xmeta?: XMetaFiles
         upload_token?: UploadTokenDB
         storage_reserved?: number
+        direct?: DirectQuery & { max_bytes: number }
     }
 }
 
@@ -108,6 +112,11 @@ export async function startServer() {
     server.post("/api/v2/ulink", ulinkVal, ulinkHandler)            // Receive: Route to handle receiving a new upload link
     server.post("/api/v2/unote", unoteVal, unoteHandler)            // Receive: Route to handle receiving a new text note
     server.post("/api/v2/udstream", udstreamVal, udstreamHandler)   // Receive: Route to handle receiving a new upload file stream
+    await server.register(async scoped => {                         // multipart parsing stays scoped to this one route
+        await scoped.register(multipart, { throwFileSizeLimit: false })
+        scoped.post("/api/v2/direct", directVal, directHandler)     // Receive: one multipart file, for ShareX and other screenshot tools
+    })
+    server.get("/api/v2/direct/sharex.sxcu", sharexConfigHandler)   // Serve: ShareX uploader config for /api/v2/direct
     if (ACCOUNTS_ENABLED)
         await account_routes_register(server, adminAuthHandler)    // femboyz accounts: /oidc/*, /api/v2/account/*, admin account routes
 
@@ -448,38 +457,136 @@ async function udstreamHandler(request: FastifyRequest, reply: FastifyReply) {
     const xmeta = request.xmeta!
     const token = request.upload_token
     const declared_bytes = xmeta.files.reduce((sum, file) => sum + file.bytes, 0)
-    let upl: { id: string, type: string }
-    let total_bytes: number
-    let files: ReceivedFile[] = []
-    try {
+    const { upl, total_bytes } = await upload_settle(request, xmeta.files.length, declared_bytes, async temp => {
         const parsed = await parseUploadStream(request.body as AsyncIterable<unknown>, xmeta, getIncomingDir())
-        files = parsed.files
-        total_bytes = parsed.total_bytes
-        upl = await receiveUploadReturnID(request, xmeta, files, token?.id_token)
+        temp.push(...parsed.files)
+        const upl = await receiveUploadReturnID(request, xmeta, parsed.files, token?.id_token)
+        return { upl, files: xmeta.files.length, total_bytes: parsed.total_bytes }
+    })
+    scopelog.info(
+        `Received upload: '${xmeta.meta.title}' (${xmeta.files.length} files `
+        + `total ${filesize(total_bytes)}) from ${request.ip}${token ? ` with token ${token.id_token}` : ""}`)
+    reply.status(200).send(upl)
+}
+
+// schema/frontend_direct_upload.md
+async function directHandler(request: FastifyRequest, reply: FastifyReply) {
+    const direct = request.direct!
+    const declared_bytes = parseInt(request.headers["content-length"] as string)
+    const { upl, filename, total_bytes } = await upload_settle(request, 1, declared_bytes, async temp => {
+        if (!request.isMultipart())
+            throw httpError(415, "Send the file as multipart/form-data.")
+        const part = await request.file({ limits: { fileSize: direct.max_bytes, files: 1, fields: 20, fieldSize: 4096 } })
+        if (!part) throw httpError(400, "No file in the upload.")
+        const filename = directFilenameClean(part.filename)
+        const file = await receiveFileStream(part.file, getIncomingDir())
+        temp.push(file)
+        if (part.file.truncated)
+            throw httpError(413, `"${filename}" is too large (max ${filesize(direct.max_bytes)}).`)
+        if (file.bytes < (envs.MIN_FILE_SIZE || 0))
+            throw httpError(400, "Upload is below the minimum size.")
+        const xmeta: XMetaFiles = {
+            type: "files",
+            is_public: direct.public,
+            meta: { title: direct.title, desc: "" },
+            files: [{ filename, sha256: file.sha256, bytes: file.bytes }]
+        }
+        const upl = await receiveUploadReturnID(request, xmeta, [file])
+        return { upl, filename, files: 1, total_bytes: file.bytes }
+    })
+    scopelog.info(`Received direct upload: '${filename}' (${filesize(total_bytes)}) from ${request.ip}`)
+    const base_url = publicBaseUrl(request)
+    reply.status(200).send({ id: upl.id, type: upl.type, url: `${base_url}/${upl.id}`, raw_url: `${base_url}/${upl.id}/0` })
+}
+
+async function sharexConfigHandler(request: FastifyRequest, reply: FastifyReply) {
+    reply
+        .header("Content-Type", "application/json; charset=utf-8")
+        .header("Content-Disposition", attachmentContentDisposition(sharexFilename(envs.SITE_NAME)))
+        .send(JSON.stringify(sharexConfig(publicBaseUrl(request), envs.SITE_NAME), null, 2))
+}
+
+function publicBaseUrl(request: FastifyRequest): string {
+    return (envs.BASE_URL ?? `${request.protocol}://${request.hostname}`).replace(/\/$/, "")
+}
+
+// ---- UPLOAD ADMISSION (udstream; direct uses the storage and settle steps) ----
+
+/** Spends one use of the request's X-Upload-Token, if it sent one, onto `request.upload_token`. Returns the reply when the token is refused. */
+async function upload_token_admit(request: FastifyRequest, reply: FastifyReply, files: number, bytes: number): Promise<FastifyReply | null> {
+    const supplied = token_header_get(request)
+    if (supplied === undefined) return null
+    const blocked = token_reply_blocked(request, reply)
+    if (blocked) return blocked
+    const reserved = await token_reserve(supplied)
+    if (!reserved.ok) {
+        token_guess_register(token_issuer_get(request), reserved.reason)
+        await token_use_log({
+            id_token: reserved.id_token, outcome: "rejected", reason: reserved.reason,
+            files, bytes, ...token_log_context(request)
+        })
+        return token_reply_rejected(reply, reserved.reason)
+    }
+    request.upload_token = reserved.token
+    return null
+}
+
+/** Refuses an admitted upload before its body is read, giving back the token use it spent. */
+async function upload_refuse(request: FastifyRequest, status: number, message: string, files: number, bytes: number): Promise<never> {
+    if (request.upload_token) {
+        await token_release(request.upload_token.id_token)
+        await token_use_log({
+            id_token: request.upload_token.id_token, outcome: "rejected", reason: message,
+            files, bytes, ...token_log_context(request)
+        })
+    }
+    throw httpError(status, message)
+}
+
+/** Claims the request's Content-Length of storage, so concurrent uploads can't overbook it. */
+async function upload_storage_reserve(request: FastifyRequest, files: number, bytes: number): Promise<void> {
+    const reserve_bytes = parseInt(request.headers["content-length"] as string)
+    if (!storage_reserve(reserve_bytes))
+        await upload_refuse(request, 507, STORAGE_FULL, files, bytes)
+    request.storage_reserved = reserve_bytes
+}
+
+/**
+ * Runs an admitted upload's receive step. On failure it gives back the token use and logs why; either way it frees the
+ * storage reservation and removes temp files the step pushed onto `temp` that weren't committed.
+ */
+async function upload_settle<T extends { upl: { id: string, type: string }, files: number, total_bytes: number }>(
+    request: FastifyRequest,
+    declared_files: number,
+    declared_bytes: number,
+    receive: (temp: ReceivedFile[]) => Promise<T>
+): Promise<T> {
+    const token = request.upload_token
+    const temp: ReceivedFile[] = []
+    let result: T
+    try {
+        result = await receive(temp)
     } catch (err) {
         if (token) {
             // the use was reserved in preHandler — give it back, the upload never landed
             await token_release(token.id_token)
             await token_use_log({
                 id_token: token.id_token, outcome: "failed", reason: err instanceof Error ? err.message : String(err),
-                files: xmeta.files.length, bytes: declared_bytes, ...token_log_context(request)
+                files: declared_files, bytes: declared_bytes, ...token_log_context(request)
             })
         }
         throw err
     } finally {
         storage_release(request.storage_reserved ?? 0)
         // committed files were already renamed away; this only catches leftovers from a failed commit
-        await Promise.all(files.map(f => fs.rm(f.tmp_path, { force: true }).catch(() => {})))
+        await Promise.all(temp.map(f => fs.rm(f.tmp_path, { force: true }).catch(() => {})))
     }
     if (token)
         await token_use_log({
-            id_token: token.id_token, outcome: "ok", id_upload_pub: upl.id,
-            files: xmeta.files.length, bytes: total_bytes, ...token_log_context(request)
+            id_token: token.id_token, outcome: "ok", id_upload_pub: result.upl.id,
+            files: result.files, bytes: result.total_bytes, ...token_log_context(request)
         })
-    scopelog.info(
-        `Received upload: '${xmeta.meta.title}' (${xmeta.files.length} files ` 
-        + `total ${filesize(total_bytes)}) from ${request.ip}${token ? ` with token ${token.id_token}` : ""}`)
-    reply.status(200).send(upl)
+    return result
 }
 
 async function askMaxFileUploadSizeHandler(request: FastifyRequest, reply: FastifyReply) {
@@ -695,42 +802,47 @@ const udstreamVal: RouteShorthandOptions = {
         const xmeta = result.data
         const declared_bytes = xmeta.files.reduce((sum, file) => sum + file.bytes, 0)
 
-        const supplied = token_header_get(request)
-        if (supplied !== undefined) {
-            const blocked = token_reply_blocked(request, reply)
-            if (blocked) return blocked
-            const reserved = await token_reserve(supplied)
-            if (!reserved.ok) {
-                token_guess_register(token_issuer_get(request), reserved.reason)
-                await token_use_log({
-                    id_token: reserved.id_token, outcome: "rejected", reason: reserved.reason,
-                    files: xmeta.files.length, bytes: declared_bytes, ...token_log_context(request)
-                })
-                return token_reply_rejected(reply, reserved.reason)
-            }
-            request.upload_token = reserved.token
-        }
+        const rejected = await upload_token_admit(request, reply, xmeta.files.length, declared_bytes)
+        if (rejected) return rejected
 
         const violation = upload_limits_check(xmeta.files, token_limits_effective(request.upload_token ?? null, getStorageFree()))
-        if (violation) {
-            if (request.upload_token) {
-                await token_release(request.upload_token.id_token)
-                await token_use_log({
-                    id_token: request.upload_token.id_token, outcome: "rejected", reason: violation,
-                    files: xmeta.files.length, bytes: declared_bytes, ...token_log_context(request)
-                })
-            }
-            throw httpError(413, violation)
-        }
+        if (violation) await upload_refuse(request, 413, violation, xmeta.files.length, declared_bytes)
 
-        // the check above is a cheap early reject; this claims the space so concurrent uploads can't overbook it
-        const reserve_bytes = parseInt(request.headers["content-length"] as string)
-        if (!storage_reserve(reserve_bytes)) {
-            if (request.upload_token) await token_release(request.upload_token.id_token)
-            throw httpError(507, STORAGE_FULL)
-        }
-        request.storage_reserved = reserve_bytes
+        await upload_storage_reserve(request, xmeta.files.length, declared_bytes)
         request.xmeta = xmeta
+    }
+}
+
+// Room for the multipart boundaries and part headers around the file, so Content-Length alone can reject an oversized upload early.
+const DIRECT_MULTIPART_SLACK = 64 * 1024
+const DIRECT_LABELS = { title: "Title" }
+
+const directVal: RouteShorthandOptions = {
+    schema: {
+        headers: {
+            type: "object",
+            required: ["content-length"],
+            properties: { "content-length": { type: "integer", minimum: 1 } }
+        }
+    },
+    preHandler: async (request: FastifyRequest) => {
+        const query = DirectQuerySchema.safeParse(request.query)
+        if (!query.success)
+            throw httpError(400, issueMessage(query.error.issues, DIRECT_LABELS, "Invalid query. Use public=0|1 and title=…"),
+                JSON.stringify(query.error.issues))
+
+        const length = parseInt(request.headers["content-length"] as string)
+        if (!isThereEnoughStorageFor(length))
+            throw httpError(507, STORAGE_FULL)
+
+        // a fixed cap for screenshots: X-Upload-Token is ignored here, so no token can raise it.
+        // The file's own size is only known once it's streamed; the handler enforces max_bytes exactly.
+        const max_bytes = Math.min(envs.DIRECT_MAX_FILE_SIZE, getStorageFree())
+        if (length > max_bytes + DIRECT_MULTIPART_SLACK)
+            throw httpError(413, `File too large (max ${filesize(max_bytes)}).`)
+
+        await upload_storage_reserve(request, 1, length)
+        request.direct = { ...query.data, max_bytes }
     }
 }
 

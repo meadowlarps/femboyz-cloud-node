@@ -15,7 +15,7 @@ Admin-issued tokens that replace the default upload limits (`MAX_FILE_COUNT_PER_
 | :--- | :--- |
 | `X-Upload-Token` | Token string as shown in the admin panel: a random 32-char base64url one, or a custom value of 8–64 chars from `[A-Za-z0-9_-]` |
 
-Only `/api/v2/maxfsize` and `/api/v2/udstream` read it. Link uploads ignore it.
+Only `/api/v2/maxfsize` and `/api/v2/udstream` read it. Link, note and direct (`/api/v2/direct`, screenshots) uploads ignore it.
 
 ## Effective Limits
 

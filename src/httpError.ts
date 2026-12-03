@@ -74,6 +74,10 @@ function fastifyMessage(err: FastifyError): string | null {
         case "FST_ERR_CTP_EMPTY_JSON_BODY": return "Empty request body."
         case "FST_ERR_CTP_INVALID_JSON_BODY": return "Invalid JSON."
         case "FST_ERR_CTP_INVALID_CONTENT_LENGTH": return "Content-Length doesn't match the body."
+        case "FST_MP_PREMATURE_CLOSE": return "Upload was cut off."
+        case "FST_PARTS_LIMIT":
+        case "FST_FILES_LIMIT":
+        case "FST_FIELDS_LIMIT": return "Too many form fields in the upload."
         default: return null
     }
 }
