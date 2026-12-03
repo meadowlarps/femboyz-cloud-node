@@ -22,6 +22,7 @@ TypeScript Node.js server.
 
 - `src/` → source, `dist/` → compiled output
 - `client` → SvelteKit client
+- `tutorials` → Remotion source for the Screenshots dropdown's micro tutorials. Own `package.json`, not installed by CI. `npm run studio` to edit, `npm run render` writes `client/static/tutorials/<id>.{mp4,jpg}` (commit those)
 
 ### Module map
 
