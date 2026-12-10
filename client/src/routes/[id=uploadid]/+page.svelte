@@ -115,7 +115,7 @@
     </AlbumView>
 {:else}
     <div class="panel-wrap">
-    <div class="upload-panel" class:note={upload.type === 'note'}>
+    <div class="upload-panel" class:wide={upload.type === 'note' || upload.type === 'playlist'} class:bare={upload.type === 'playlist'}>
         <header class="upload-header">
             <div class="upload-title-row">
                 <div class="upload-title-group">
@@ -150,7 +150,9 @@
             {#if upload.type === 'files'}
                 <FilesView files={upload.files} />
             {:else if upload.type === 'playlist'}
-                <PlaylistView files={upload.files} />
+                {#key uploadId}
+                    <PlaylistView files={upload.files} {title} />
+                {/key}
             {:else if upload.type === 'note'}
                 <NoteView text={upload.note ?? ''} />
             {/if}
@@ -187,9 +189,21 @@
         overflow: hidden;
     }
 
-    /* notes read better at a steady width than shrink-wrapped to their longest line */
-    .upload-panel.note {
+    /* notes read better at a steady width than shrink-wrapped to their longest line,
+       and the player needs the room */
+    .upload-panel.wide {
         display: grid;
+    }
+
+    .upload-panel.bare {
+        background: transparent;
+        border-color: transparent;
+    }
+
+    /* with no frame, the divider under the title spans the content, not the padding */
+    .upload-panel.bare .upload-header {
+        margin-inline: 1.5rem;
+        padding-inline: 0;
     }
 
     .upload-header {
@@ -345,6 +359,11 @@
         .upload-body {
             padding-left: 1rem;
             padding-right: 1rem;
+        }
+
+        .upload-panel.bare .upload-header {
+            margin-inline: 1rem;
+            padding-inline: 0;
         }
     }
 </style>
