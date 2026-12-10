@@ -162,3 +162,4 @@ npm test             # vitest (browser via Playwright)
 
 - Always use `<script lang="ts">`
 - Reactivity via Svelte 5 runes: `$state()`, `$derived()`, `$effect()`
+- Icons come from [Iconoir](https://iconoir.com/#icons). Before adding or changing icons, propose 2–3 concrete variants (which Iconoir icons, regular or solid) and ask the user to choose one. Don't pick on your own.

@@ -7,6 +7,7 @@
     import CopyLinkButton from '$lib/CopyLinkButton.svelte'
     import type { CommentPublic } from '$lib/upload/comments'
     import CommentsView from './CommentsView.svelte'
+    import VideoPlayer from '$lib/VideoPlayer.svelte'
 
     let {
         files,
@@ -23,13 +24,15 @@
     } = $props()
 
     let carouselApi = $state<EmblaCarouselType>()
-    let carouselRoot = $state<HTMLElement>()
     let selectedIndex = $state(0)
     let reduceMotion = $state(false)
     const hasMultiple = $derived(files.length > 1)
     const carouselOptions = $derived<EmblaOptionsType>({
         loop: hasMultiple,
+        // Dragging the video player's seek bar or volume shouldn't swipe the carousel.
         watchDrag: hasMultiple
+            ? (_api, event) => !(event.target instanceof Element && event.target.closest('[data-no-drag]'))
+            : false
     })
 
     onMount(() => {
@@ -41,15 +44,8 @@
         return () => mediaQuery.removeEventListener('change', updateMotionPreference)
     })
 
-    function pauseInactiveVideos(activeIndex: number) {
-        carouselRoot?.querySelectorAll('video').forEach((video) => {
-            if (Number(video.dataset.fileIndex) !== activeIndex) video.pause()
-        })
-    }
-
     function syncSelection(api: EmblaCarouselType) {
         selectedIndex = api.selectedScrollSnap()
-        pauseInactiveVideos(selectedIndex)
     }
 
     function onCarouselInit(event: CustomEvent<EmblaCarouselType>) {
@@ -92,7 +88,6 @@
 <section
     class="album-view"
     class:single={!hasMultiple}
-    bind:this={carouselRoot}
     aria-label="Media gallery"
     aria-roledescription="carousel"
 >
@@ -127,20 +122,11 @@
                                 loading={index === 0 ? 'eager' : 'lazy'}
                             />
                         {:else if file.mime.startsWith('video/')}
-                            <!-- User uploads do not include caption resources in the upload schema. -->
-                            <!-- svelte-ignore a11y_media_has_caption -->
-                            <video
+                            <VideoPlayer
                                 src={file.url}
-                                controls={index === selectedIndex}
-                                playsinline
-                                preload="metadata"
-                                data-file-index={index}
-                                tabindex={index === selectedIndex ? 0 : -1}
-                                aria-label={file.filename}
-                            >
-                                Your browser cannot play this video.
-                                <a href={file.url} tabindex={index === selectedIndex ? 0 : -1}>Open {file.filename}</a>
-                            </video>
+                                filename={file.filename}
+                                active={index === selectedIndex}
+                            />
                         {:else}
                             <a class="unsupported-file" href={file.url}>Open {file.filename}</a>
                         {/if}
@@ -270,18 +256,13 @@
         min-width: 0;
     }
 
-    .embla-slide img,
-    .embla-slide video {
+    .embla-slide img {
         position: absolute;
         inset: 0;
         display: block;
         width: 100%;
         height: 100%;
         object-fit: contain;
-    }
-
-    .embla-slide video {
-        background: #000;
     }
 
     .unsupported-file {
