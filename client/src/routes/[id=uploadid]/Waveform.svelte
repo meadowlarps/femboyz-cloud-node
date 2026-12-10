@@ -1,7 +1,7 @@
 <!--
     The player's seek bar: the track's waveform as thin bars over a fainter reflection, crimson up to
     the playhead and grey after it; hovering tints the stretch a click would skip. Click or drag to
-    seek; it's a keyboard slider too. Without peaks (still loading, too big, couldn't decode) it draws
+    seek; it's a keyboard slider too. Without peaks (still loading or couldn't decode) it draws
     a flat row of bars, which seeks the same.
 -->
 <script lang="ts">

@@ -20,7 +20,7 @@
     import { loadWaveform } from '$lib/upload/waveform'
     import Waveform from './Waveform.svelte'
 
-    let { files, title = '' }: { files: FileData[], title?: string } = $props()
+    let { uploadId, files, title = '' }: { uploadId: string, files: FileData[], title?: string } = $props()
 
     const VOLUME_KEY = 'fb-player-volume'
 
@@ -97,10 +97,10 @@
 
     // the current track's waveform; the placeholder shows until (or unless) it's ready
     $effect(() => {
-        const { url, size } = track
+        const fileIndex = track.index
         let current = true
         peaks = null
-        void loadWaveform(url, size).then((result) => {
+        void loadWaveform(uploadId, fileIndex).then((result) => {
             if (current) peaks = result
         })
         return () => { current = false }

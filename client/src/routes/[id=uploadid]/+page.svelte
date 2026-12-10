@@ -151,7 +151,7 @@
                 <FilesView files={upload.files} />
             {:else if upload.type === 'playlist'}
                 {#key uploadId}
-                    <PlaylistView files={upload.files} {title} />
+                    <PlaylistView {uploadId} files={upload.files} {title} />
                 {/key}
             {:else if upload.type === 'note'}
                 <NoteView text={upload.note ?? ''} />
