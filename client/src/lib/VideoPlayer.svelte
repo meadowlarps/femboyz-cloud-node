@@ -553,18 +553,17 @@
             <strong>This video can't be played here.</strong>
             <a class="fb-button fb-button-ghost" href={src} tabindex={active ? 0 : -1}>Open the file</a>
         </div>
-    {:else if !started || ended}
+    {:else if !started}
         <button
             class="vp-big-play"
-            class:replay={ended}
             data-no-drag
             type="button"
             tabindex={active ? 0 : -1}
-            aria-label={ended ? `Replay ${filename}` : `Play ${filename}`}
+            aria-label={`Play ${filename}`}
             onclick={togglePlay}
         >
             <span class="vp-big-play-ring"></span>
-            {@render icon(ended ? 'replay' : 'play')}
+            {@render icon('play')}
         </button>
     {/if}
 
@@ -771,7 +770,7 @@
         touch-action: manipulation;
     }
 
-    /* --- Big play / replay ------------------------------------------------------------- */
+    /* --- Big play ---------------------------------------------------------------------- */
 
     .vp-big-play {
         position: absolute;
