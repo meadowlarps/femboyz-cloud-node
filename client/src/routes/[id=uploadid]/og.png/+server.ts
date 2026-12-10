@@ -13,7 +13,7 @@ import {
     renderOgCard,
     selectLeadImage
 } from '$lib/upload/ogCard'
-import { hasGeneratedCard } from '$lib/upload/preview'
+import { hasGeneratedCard, OG_CARD_VERSION } from '$lib/upload/preview'
 import { forwardedHeaders } from '$lib/upload/forwarded'
 import { extractVideoFrame } from '$lib/server/upload/videoFrame'
 
@@ -69,6 +69,17 @@ async function loadLeadMedia(
     }
 }
 
+const OG_CACHE_CONTROL = 'public, max-age=31536000, immutable, no-transform'
+
+function matchesIfNoneMatch(header: string | null, etag: string): boolean {
+    if (!header) return false
+    const trimmed = header.trim()
+    if (trimmed === '*') return true
+    const target = etag.replace(/^W\//, '')
+    const tags = trimmed.match(/(?:W\/)?"[^"]*"/g)
+    return tags ? tags.some(tag => tag.replace(/^W\//, '') === target) : false
+}
+
 export const GET: RequestHandler = async ({ params, fetch, request, url }) => {
     const apiEndpoint = env.INTERNAL_API_ENDPOINT ?? env.VITE_API_ENDPOINT ?? ''
     const forwarded = forwardedHeaders(request)
@@ -83,14 +94,26 @@ export const GET: RequestHandler = async ({ params, fetch, request, url }) => {
 
     if (!hasGeneratedCard(upload)) throw error(404, 'Preview not found')
 
+    const etag = `"og-v${OG_CARD_VERSION}-${upload.id}"`
+    if (matchesIfNoneMatch(request.headers.get('if-none-match'), etag)) {
+        return new Response(null, {
+            status: 304,
+            headers: {
+                'Cache-Control': OG_CACHE_CONTROL,
+                ETag: etag
+            }
+        })
+    }
+
     const leadMediaDataUri = await loadLeadMedia(upload, apiEndpoint, fetch, forwarded)
     const png = await renderOgCard(upload, url.hostname, leadMediaDataUri, await loadFonts())
 
     return new Response(png, {
         headers: {
-            'Cache-Control': 'public, max-age=31536000, immutable, no-transform',
+            'Cache-Control': OG_CACHE_CONTROL,
             'Content-Length': String(png.byteLength),
-            'Content-Type': 'image/png'
+            'Content-Type': 'image/png',
+            ETag: etag
         }
     })
 }

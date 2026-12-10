@@ -119,6 +119,8 @@ Every file response sets strict browser sandbox and content headers:
 | `X-Content-Type-Options` | `nosniff` (prevents MIME sniffing). |
 | `Accept-Ranges` | `bytes` (advertises byte-range support for media streaming and resumed transfers). |
 | `Content-Length` | Exact byte length of the returned payload (or ranged slice). |
+| `Cache-Control` | `public, max-age=31536000, immutable, no-transform` (public inline), `private, max-age=31536000, immutable, no-transform` (unlisted inline), or `no-store` (`?dl=1`). |
+| `ETag` | Opaque strong entity tag derived from `(id, fid, hashkey256)` on inline responses; supports `If-None-Match` (`304 Not Modified`) and strong `If-Range` checks. |
 
 ### HTTP Byte-Range Streaming (`Range: bytes=start-end`)
 

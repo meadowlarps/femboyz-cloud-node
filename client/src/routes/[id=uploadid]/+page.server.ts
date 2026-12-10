@@ -7,7 +7,8 @@ import { forwardedHeaders } from '$lib/upload/forwarded'
 import { ApiError, errorText } from '$lib/apiError'
 import { buildUploadPreview } from '$lib/upload/preview'
 
-export const load: PageServerLoad = async ({ params, fetch, request, url }) => {
+export const load: PageServerLoad = async ({ params, fetch, request, url, setHeaders }) => {
+    setHeaders({ Vary: 'Accept' })
     const apiEndpoint = env.INTERNAL_API_ENDPOINT ?? env.VITE_API_ENDPOINT ?? ''
     let upload
     try {

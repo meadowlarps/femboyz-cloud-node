@@ -9,12 +9,26 @@ const FRAME_POLICY: Record<string, 'webmail' | 'none'> = {
 	'/signup': 'none'
 }
 
+const NO_STORE_PATHS = new Set(['/account', '/login', '/signup', '/admin'])
+
 export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event)
-	const policy = FRAME_POLICY[event.url.pathname]
+	const { pathname } = event.url
+	const policy = FRAME_POLICY[pathname]
 	if (policy && !response.headers.has('content-security-policy')) {
 		const ancestors = policy === 'webmail' ? `'self' ${env.ACCOUNT_FRAME_ANCESTORS ?? 'https://mail.femboyz.cloud'}` : "'none'"
 		response.headers.set('Content-Security-Policy', `frame-ancestors ${ancestors}`)
 	}
+
+	if (!response.headers.has('cache-control')) {
+		if (NO_STORE_PATHS.has(pathname)) {
+			response.headers.set('Cache-Control', 'no-store')
+		} else if (response.headers.get('content-type')?.includes('text/html')) {
+			// Revalidate HTML so deploys never leave browsers pointing at pruned /_app/immutable chunks,
+			// while still allowing browser bfcache on back/forward navigation.
+			response.headers.set('Cache-Control', 'no-cache')
+		}
+	}
+
 	return response
 }

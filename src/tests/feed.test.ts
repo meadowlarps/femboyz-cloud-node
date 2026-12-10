@@ -47,7 +47,8 @@ import {
     feed_query_parse,
     feed_update_upload,
     feed_upload_add,
-    feed_upload_remove
+    feed_upload_remove,
+    feed_version
 } from "../feed.js"
 import { feed_handle, viewedUploadHandler } from "../api.js"
 
@@ -145,14 +146,25 @@ test("feed endpoint returns safe paginated upload metadata", async () => {
     }
 
     let response: unknown
+    let statusCode = 200
+    const headers = new Map<string, string>()
     const reply = {
-        send(value: unknown) {
+        header(name: string, value: string) {
+            headers.set(name.toLowerCase(), value)
+            return this
+        },
+        status(code: number) {
+            statusCode = code
+            return this
+        },
+        send(value?: unknown) {
             response = value
             return this
         }
     } as unknown as FastifyReply
     const request = {
         query: {},
+        headers: {},
         protocol: "https",
         hostname: "example.com"
     } as FastifyRequest
@@ -166,19 +178,37 @@ test("feed endpoint returns safe paginated upload metadata", async () => {
         total: number,
         has_more: boolean
     }
+    expect(statusCode).toBe(200)
+    expect(headers.get("cache-control")).toBe("public, no-cache")
+    const firstEtag = headers.get("etag")
+    expect(firstEtag).toMatch(/^"[A-Za-z0-9_-]+"$/)
     expect(first_page).toMatchObject({ start: 0, end: 20, total: 25, has_more: true })
     expect(first_page.items).toHaveLength(20)
     expect(first_page.items[0]?.id).toBe("00000000")
     expect(first_page.items[0]).not.toHaveProperty("issuer")
     expect(first_page.items[0]?.files[0]).not.toHaveProperty("hashkey256")
 
+    // Revalidating with a matching ETag returns 304 without a body.
+    response = "sentinel"
+    request.headers = { "if-none-match": firstEtag! }
+    await feed_handle(request, reply)
+    expect(statusCode).toBe(304)
+    expect(response).toBeUndefined()
+
+    // A feed mutation bumps feed_version so the old ETag no longer matches.
+    const versionBefore = feed_version()
+    feed_upload_add(feed_upload_make("999XNEWW", true, "2026-08-25T00:00:00.000Z"))
+    expect(feed_version()).not.toBe(versionBefore)
+
+    statusCode = 200
+    request.headers = {}
     request.query = { s: "20", e: "40" }
     await feed_handle(request, reply)
 
     const second_page = response as typeof first_page
-    expect(second_page).toMatchObject({ start: 20, end: 40, total: 25, has_more: false })
-    expect(second_page.items).toHaveLength(5)
-    expect(second_page.items[0]?.id).toBe("00000020")
+    expect(second_page).toMatchObject({ start: 20, end: 40, total: 26, has_more: false })
+    expect(second_page.items).toHaveLength(6)
+    expect(second_page.items[0]?.id).toBe("00000019")
 })
 
 test("viewed endpoint increments the MongoDB counter and refreshes the feed", async () => {

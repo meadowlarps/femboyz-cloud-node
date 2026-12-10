@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, tick } from 'svelte'
+    import { onMount, tick, untrack } from 'svelte'
     import { fade, fly, scale, slide } from 'svelte/transition'
     import { flip } from 'svelte/animate'
     import { backOut, cubicInOut, cubicOut } from 'svelte/easing'
@@ -23,6 +23,17 @@
     import { FEED_PAGE_SIZE, fetchFeed, fetchFeedRange, type FeedItem, type FeedResponse } from '$lib/upload/feed'
     import { fetchUploads } from '$lib/upload/downloader'
     import { getHistory, addToHistory, removeFromHistory } from '$lib/upload/history'
+    import {
+        getSavedHistoryVisibleCount,
+        isHistoryItemFresh,
+        isSameCardSnapshot,
+        readCachedFeed,
+        readCachedHistoryItems,
+        removeCachedHistoryItems,
+        setSavedHistoryVisibleCount,
+        writeCachedFeed,
+        writeCachedHistoryItems
+    } from '$lib/upload/cache'
     import { spawnAlert } from '$lib/alerts'
     import { errorText } from '$lib/apiError'
 
@@ -111,10 +122,10 @@
             ? (noteText.trim() === '' || noteText.length > noteMaxLength || isUploading)
             : (linkUrl.trim() === '' || isUploading))
     let uploadHistory = $state<string[]>([])
-    let visibleCount = $state(16)
+    let visibleCount = $state(getSavedHistoryVisibleCount(16))
     let visibleUploads = $derived(uploadHistory.slice(0, visibleCount))
     let hasMore = $derived(uploadHistory.length > visibleCount)
-    // History card data, fetched in batches as cards become visible.
+    // History card data, hydrated from cache and revalidated in batches as cards become visible.
     let historyData = $state.raw<Record<string, FeedItem>>({})
     let historyErrors = $state.raw<Record<string, string>>({})
     const historyRequested = new Set<string>()
@@ -128,16 +139,48 @@
     let galleryVisible = $derived(galleryItems.filter((item) => item.type !== 'link'))
 
     let galleryRevealed = $state(false)
+    let lastFeedRefreshAt = 0
 
-    // Feed fetch fires immediately, but the section itself is revealed a
-    // second later so the history cards' batch fetch gets a head start.
+    // Reuses cached feed across SPA navigations and reloads (stale-while-revalidate).
+    // On a cold load with uncached history cards, delays revealing the gallery slightly
+    // so the history batch request gets a head start.
     onMount(() => {
-        void loadGalleryPage(0)
-        const revealTimer = setTimeout(() => { galleryRevealed = true }, 1000)
-        const refreshTimer = setInterval(() => { void refreshGallery() }, GALLERY_REFRESH_MS)
+        const cachedFeed = readCachedFeed()
+        let revealTimer: ReturnType<typeof setTimeout> | undefined
+
+        if (cachedFeed && cachedFeed.pages.length > 0) {
+            galleryPages = cachedFeed.pages
+            galleryRevealed = true
+            lastFeedRefreshAt = cachedFeed.updatedAt
+            if (!cachedFeed.fromMemory || Date.now() - cachedFeed.updatedAt >= GALLERY_REFRESH_MS) {
+                void refreshGallery()
+            }
+        } else {
+            void loadGalleryPage(0)
+            const initialVisible = getHistory().slice(0, visibleCount)
+            const cachedHistory = readCachedHistoryItems(initialVisible)
+            const hasUncachedHistory = initialVisible.some((id) => !cachedHistory[id])
+            if (hasUncachedHistory) {
+                revealTimer = setTimeout(() => { galleryRevealed = true }, 1000)
+            } else {
+                galleryRevealed = true
+            }
+        }
+
+        const refreshTimer = setInterval(() => {
+            if (!document.hidden) void refreshGallery()
+        }, GALLERY_REFRESH_MS)
+        const onVisibilityChange = () => {
+            if (!document.hidden && Date.now() - lastFeedRefreshAt >= GALLERY_REFRESH_MS) {
+                void refreshGallery()
+            }
+        }
+        document.addEventListener('visibilitychange', onVisibilityChange)
+
         return () => {
             clearTimeout(revealTimer)
             clearInterval(refreshTimer)
+            document.removeEventListener('visibilitychange', onVisibilityChange)
         }
     })
 
@@ -145,9 +188,23 @@
         uploadHistory = getHistory()
     })
 
-    // Fetches every newly visible history card in a single request.
+    // Hydrates visible history cards from cache immediately and fetches any stale/missing IDs in one batch.
     $effect(() => {
-        const pending = visibleUploads.filter((id) => !historyRequested.has(id))
+        const visible = visibleUploads
+        if (visible.length === 0) return
+
+        const cached = readCachedHistoryItems(visible)
+        const current = untrack(() => historyData)
+        let nextData: Record<string, FeedItem> | undefined
+        for (const [id, item] of Object.entries(cached)) {
+            if (!current[id]) {
+                nextData ??= { ...current }
+                nextData[id] = item
+            }
+        }
+        if (nextData) historyData = nextData
+
+        const pending = visible.filter((id) => !historyRequested.has(id) && !isHistoryItemFresh(id))
         if (pending.length === 0) return
         for (const id of pending) historyRequested.add(id)
         void loadHistoryBatch(pending)
@@ -156,23 +213,43 @@
     async function loadHistoryBatch(ids: string[]) {
         try {
             const { items, missing } = await fetchUploads(ids, apiEndpoint)
+            writeCachedHistoryItems(items, uploadHistory)
+
+            let dataChanged = false
             const data = { ...historyData }
-            for (const item of items) data[item.id] = item
-            historyData = data
+            for (const item of items) {
+                const existing = data[item.id]
+                if (!existing || !isSameCardSnapshot(existing, item)) {
+                    data[item.id] = item
+                    dataChanged = true
+                }
+            }
             if (missing.length > 0) {
+                removeCachedHistoryItems(missing)
                 const errors = { ...historyErrors }
-                for (const id of missing) errors[id] = 'Deleted or expired'
+                for (const id of missing) {
+                    if (id in data) {
+                        delete data[id]
+                        dataChanged = true
+                    }
+                    errors[id] = 'Deleted or expired'
+                }
                 historyErrors = errors
             }
+            if (dataChanged) historyData = data
         } catch (error) {
             const message = errorText(error, "Failed to load")
             const errors = { ...historyErrors }
+            let errorsChanged = false
             for (const id of ids) {
-                errors[id] = message
+                if (!historyData[id]) {
+                    errors[id] = message
+                    errorsChanged = true
+                }
                 // allow a retry the next time the visible set changes
                 historyRequested.delete(id)
             }
-            historyErrors = errors
+            if (errorsChanged) historyErrors = errors
         }
     }
 
@@ -183,6 +260,7 @@
             const item = (await fetchUploads([id], apiEndpoint)).items[0]
             if (!item) return
             historyRequested.add(id)
+            writeCachedHistoryItems([item], getHistory())
             historyData = { ...historyData, [id]: item }
             const first = item.files[0]
             if (item.type === 'album' && first?.mime.startsWith('image/')) {
@@ -469,6 +547,8 @@
             galleryLoading = true
             const page = await fetchFeed(apiEndpoint, start, start + FEED_PAGE_SIZE)
             galleryPages = [...galleryPages, page]
+            lastFeedRefreshAt = Date.now()
+            writeCachedFeed(galleryPages)
         } catch (error) {
             galleryError = errorText(error, 'Something went wrong.')
         } finally {
@@ -498,6 +578,8 @@
                 const prevById = new Map(galleryItems.map((item) => [item.id, item]))
                 galleryPages = [{ ...range, items: range.items.map((item) => prevById.get(item.id) ?? item) }]
             }
+            lastFeedRefreshAt = Date.now()
+            writeCachedFeed(galleryPages)
         } catch {
             // keep current cards; retried on the next refresh
         }
@@ -1135,7 +1217,12 @@
         {/each}
     </div>
     {#if hasMore}
-        <button class="load-more-btn" type="button" onclick={() => visibleCount += 8} aria-label="Load more uploads">
+        <button
+            class="load-more-btn"
+            type="button"
+            onclick={() => { visibleCount += 8; setSavedHistoryVisibleCount(visibleCount) }}
+            aria-label="Load more uploads"
+        >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--!Font Awesome Free v7.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2026 Fonticons, Inc.--><path d="M201.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L224 338.7 54.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"/></svg>
         </button>
     {/if}
