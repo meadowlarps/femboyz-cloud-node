@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import * as z from "zod"
 import { envs } from "./config.js"
 import { getDB } from "./database.js"
@@ -23,6 +24,13 @@ const FEED_QUERY_SCHEMA = z.object({
 
 export type FeedQueryRange = z.infer<typeof FEED_QUERY_SCHEMA>
 let uploads: StorageDBUploadInstance[] = []
+// Seeded per process so ETags never collide across server restarts.
+const feedBootNonce = randomBytes(6).toString("base64url")
+let feedRevision = 0
+
+export function feed_version(): string {
+    return `${feedBootNonce}-${feedRevision}`
+}
 
 export async function feed_init(): Promise<void> {
     try {
@@ -33,6 +41,7 @@ export async function feed_init(): Promise<void> {
             .toArray()
 
         uploads = documents.map(document => StorageDBUploadInstanceSchema.parse(document))
+        feedRevision++
         scopelog.info(`Loaded ${uploads.length} public upload(s)`)
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
@@ -86,9 +95,13 @@ export function feed_upload_add(upload: StorageDBUploadInstance): void {
     )
     if (index === -1) uploads.push(upload)
     else uploads.splice(index, 0, upload)
+    feedRevision++
 }
 
 export function feed_upload_remove(id: string): void {
     const index = uploads.findIndex(upload => upload.id_pub === id)
-    if (index !== -1) uploads.splice(index, 1)
+    if (index !== -1) {
+        uploads.splice(index, 1)
+        feedRevision++
+    }
 }

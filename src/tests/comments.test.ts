@@ -180,13 +180,17 @@ function makeRequest(
 }
 
 function captureReply() {
-    const result = { status: 200, body: undefined as unknown }
+    const result = { status: 200, body: undefined as unknown, headers: new Map<string, string>() }
     const reply = {
+        header(name: string, value: string) {
+            result.headers.set(name.toLowerCase(), value)
+            return this
+        },
         status(status: number) {
             result.status = status
             return this
         },
-        send(body: unknown) {
+        send(body?: unknown) {
             result.body = body
             return this
         }
@@ -445,6 +449,17 @@ test("comment handlers return canonical comments and reaction counts", async () 
     const listReply = captureReply()
     await getUploadCommentsHandler(makeRequest(undefined, { uploadId: UPLOAD_ID }), listReply.reply)
     expect(listReply.result.body).toEqual([reactionReply.result.body])
+    expect(listReply.result.headers.get("cache-control")).toBe("public, no-cache")
+    const listEtag = listReply.result.headers.get("etag")
+    expect(listEtag).toBeTruthy()
+
+    const cachedListReply = captureReply()
+    await getUploadCommentsHandler(
+        makeRequest(undefined, { uploadId: UPLOAD_ID }, { "if-none-match": listEtag! }),
+        cachedListReply.reply
+    )
+    expect(cachedListReply.result.status).toBe(304)
+    expect(cachedListReply.result.body).toBeUndefined()
 })
 
 test("HTTP read handlers return 404 for inaccessible resources", async () => {

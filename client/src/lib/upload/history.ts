@@ -1,3 +1,5 @@
+import { removeCachedHistoryItems } from './cache.js'
+
 const KEY = 'fbc_upload_history'
 
 export function getHistory(): string[] {
@@ -11,9 +13,18 @@ export function getHistory(): string[] {
 export function addToHistory(id: string): void {
     const history = getHistory()
     if (history.includes(id)) return
-    localStorage.setItem(KEY, JSON.stringify([id, ...history]))
+    try {
+        localStorage.setItem(KEY, JSON.stringify([id, ...history]))
+    } catch {
+        // ignore storage errors
+    }
 }
 
 export function removeFromHistory(id: string): void {
-    localStorage.setItem(KEY, JSON.stringify(getHistory().filter((item) => item !== id)))
+    try {
+        localStorage.setItem(KEY, JSON.stringify(getHistory().filter((item) => item !== id)))
+    } catch {
+        // ignore storage errors
+    }
+    removeCachedHistoryItems([id])
 }

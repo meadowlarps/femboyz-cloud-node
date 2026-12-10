@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { validateHeaderValue } from "node:http"
-import { attachmentContentDisposition, inlineContentDisposition, parseByteRange } from "../httpHeaders.js"
+import { attachmentContentDisposition, ifNoneMatchMatches, ifRangeMatches, inlineContentDisposition, parseByteRange, strongEtag } from "../httpHeaders.js"
 
 describe("inlineContentDisposition", () => {
     test("formats an ASCII filename", () => {
@@ -88,5 +88,36 @@ describe("parseByteRange", () => {
         ["bytes=0-0", 0]
     ])("rejects invalid or unsatisfiable range %s", (header, size) => {
         expect(() => parseByteRange(header, size)).toThrow(RangeError)
+    })
+})
+
+describe("ETag and conditional request helpers", () => {
+    test("strongEtag returns a quoted, deterministic, opaque strong entity-tag", () => {
+        const tag = strongEtag("file:123XABCD:0:secret-hash")
+        expect(tag).toMatch(/^"[A-Za-z0-9_-]{27}"$/)
+        expect(tag).toBe(strongEtag("file:123XABCD:0:secret-hash"))
+        expect(tag).not.toContain("secret-hash")
+        expect(tag).not.toBe(strongEtag("file:999XABCD:0:secret-hash"))
+    })
+
+    test("ifNoneMatchMatches supports exact, weak, comma-separated, and wildcard headers", () => {
+        const etag = '"abc123"'
+        expect(ifNoneMatchMatches(undefined, etag)).toBe(false)
+        expect(ifNoneMatchMatches("", etag)).toBe(false)
+        expect(ifNoneMatchMatches("*", etag)).toBe(true)
+        expect(ifNoneMatchMatches('"abc123"', etag)).toBe(true)
+        expect(ifNoneMatchMatches('W/"abc123"', etag)).toBe(true)
+        expect(ifNoneMatchMatches('"other", W/"abc123", "third"', etag)).toBe(true)
+        expect(ifNoneMatchMatches(['"first"', '"abc123"'], etag)).toBe(true)
+        expect(ifNoneMatchMatches('"different"', etag)).toBe(false)
+    })
+
+    test("ifRangeMatches uses strong comparison and defaults to true when absent", () => {
+        const etag = '"abc123"'
+        expect(ifRangeMatches(undefined, etag)).toBe(true)
+        expect(ifRangeMatches('"abc123"', etag)).toBe(true)
+        expect(ifRangeMatches('W/"abc123"', etag)).toBe(false)
+        expect(ifRangeMatches('"other"', etag)).toBe(false)
+        expect(ifRangeMatches("Wed, 21 Oct 2015 07:28:00 GMT", etag)).toBe(false)
     })
 })

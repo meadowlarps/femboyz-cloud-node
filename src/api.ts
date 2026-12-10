@@ -22,7 +22,7 @@ import { adminAuthStatus,
     registerAuthFailure,
     parseAdminQuery }                                   from "./admin.js"
 import { buildErrorLogPage, parseErrorLogQuery, readErrorLogTail } from "./errorlog.js"
-import { feed_get_all_uploads, feed_query_parse }        from "./feed.js"
+import { feed_get_all_uploads, feed_query_parse, feed_version } from "./feed.js"
 import { createComment, getCommentByID, getCommentsByUploadID, updateCommentReaction } from "./comments.js"
 import { token_create,
     token_delete,
@@ -48,7 +48,7 @@ import      fs              from "node:fs/promises"
 import type { ContentTypeParserDoneFunction }           from "fastify/types/content-type-parser.js"
 import      { filesize }    from "filesize"
 import      { ACCOUNTS_ENABLED, envs } from "./config.js"
-import      { attachmentContentDisposition, inlineContentDisposition, parseByteRange } from "./httpHeaders.js"
+import      { attachmentContentDisposition, ifNoneMatchMatches, ifRangeMatches, inlineContentDisposition, parseByteRange, strongEtag } from "./httpHeaders.js"
 import Fastify, {
     type FastifyError,
     type FastifyInstance,
@@ -145,8 +145,17 @@ async function rootHandler(request: FastifyRequest, reply: FastifyReply) {
 
 export async function feed_handle(request: FastifyRequest, reply: FastifyReply) {
     const range = feed_query_parse(request.query)
-    const all_uploads = feed_get_all_uploads()
     const base_url = (envs.BASE_URL ?? `${request.protocol}://${request.hostname}`).replace(/\/$/, "")
+    const etag = strongEtag(`feed:${feed_version()}:${range.start}:${range.end}:${base_url}`)
+
+    reply
+        .header("Cache-Control", "public, no-cache")
+        .header("ETag", etag)
+
+    if (ifNoneMatchMatches(request.headers?.["if-none-match"], etag))
+        return reply.status(304).send()
+
+    const all_uploads = feed_get_all_uploads()
     const items = all_uploads.slice(range.start, range.end).map(upload => {
         const common = {
             id: upload.id_pub,
@@ -232,7 +241,12 @@ export async function uploadsBatchHandler(request: FastifyRequest, reply: Fastif
         if (upload) items.push(uploadToJSON(upload, baseUrl))
         else missing.push(id)
     }
-    reply.send({ items, missing })
+    return sendWithEtag(request, reply, {
+        body: JSON.stringify({ items, missing }),
+        contentType: "application/json; charset=utf-8",
+        cacheControl: "private, no-cache",
+        etagPrefix: "uploads"
+    })
 }
 
 export async function viewedUploadHandler(request: FastifyRequest, reply: FastifyReply) {
@@ -252,7 +266,13 @@ export async function getUploadCommentsHandler(request: FastifyRequest, reply: F
     const comments = await getCommentsByUploadID(uploadId)
     if (!comments)
         throw httpError(404, UPLOAD_NOT_FOUND)
-    reply.send(comments)
+    const etag = strongEtag(`comments:${uploadId}:${JSON.stringify(comments)}`)
+    reply
+        .header("Cache-Control", "public, no-cache")
+        .header("ETag", etag)
+    if (ifNoneMatchMatches(request.headers?.["if-none-match"], etag))
+        return reply.status(304).send()
+    return reply.send(comments)
 }
 
 export async function getCommentHandler(request: FastifyRequest, reply: FastifyReply) {
@@ -347,7 +367,7 @@ async function admin_tokens_uses_handle(request: FastifyRequest, reply: FastifyR
     reply.send(await token_uses_list(id, request.query))
 }
 
-async function getUploadHandler(request: FastifyRequest, reply: FastifyReply) {
+export async function getUploadHandler(request: FastifyRequest, reply: FastifyReply) {
     const { id, fid } = request.params as { id: string; fid?: string }
 
     const upload = await getUploadByID(id)
@@ -372,9 +392,28 @@ async function getUploadHandler(request: FastifyRequest, reply: FastifyReply) {
             .header("X-Content-Type-Options", "nosniff")
             .header("Accept-Ranges", "bytes")
 
+        // Inline file payloads are immutable once uploaded; `?dl=1` bypasses caching so
+        // explicit downloads stay counted and don't bloat browser caches with large archives.
+        let etag: string | undefined
+        if (wantsDownload) {
+            reply.header("Cache-Control", "no-store")
+        } else {
+            etag = strongEtag(`file:${id}:${fidNum}:${file.hashkey256}`)
+            reply
+                .header("Cache-Control", `${upload.public ? "public" : "private"}, max-age=31536000, immutable, no-transform`)
+                .header("ETag", etag)
+
+            if (!request.headers.range && ifNoneMatchMatches(request.headers["if-none-match"], etag))
+                return reply.status(304).send()
+        }
+
+        const rangeHeader = etag && !ifRangeMatches(request.headers["if-range"], etag)
+            ? undefined
+            : request.headers.range
+
         let range
         try {
-            range = parseByteRange(request.headers.range, file.size)
+            range = parseByteRange(rangeHeader, file.size)
         } catch (err) {
             if (!(err instanceof RangeError)) throw err
             return reply
@@ -404,17 +443,36 @@ async function getUploadHandler(request: FastifyRequest, reply: FastifyReply) {
     const baseUrl = envs.BASE_URL ?? `${request.protocol}://${request.hostname}`
     const siteName = envs.SITE_NAME
     const accept = request.headers.accept ?? ""
+    const cacheControl = `${upload.public ? "public" : "private"}, no-cache`
+    reply.header("Vary", "Accept")
 
-    if (accept.includes("application/json"))
-        return reply.send(uploadToJSON(upload, baseUrl, true))
+    if (accept.includes("application/json")) {
+        return sendWithEtag(request, reply, {
+            body: JSON.stringify(uploadToJSON(upload, baseUrl, true)),
+            contentType: "application/json; charset=utf-8",
+            cacheControl,
+            etagPrefix: `upload-json:${id}`
+        })
+    }
 
     if (upload.type === "link")
-        return reply.redirect(upload.link.redir)
+        return reply.header("Cache-Control", "private, no-cache").redirect(upload.link.redir)
 
     if (upload.type === "note") {
-        if (accept.includes("text/plain") && !accept.includes("text/html"))
-            return reply.type("text/plain; charset=utf-8").send(upload.note.text)
-        return reply.type("text/html").send(buildNotePage(upload, id, baseUrl, siteName))
+        if (accept.includes("text/plain") && !accept.includes("text/html")) {
+            return sendWithEtag(request, reply, {
+                body: upload.note.text,
+                contentType: "text/plain; charset=utf-8",
+                cacheControl,
+                etagPrefix: `upload-note-text:${id}`
+            })
+        }
+        return sendWithEtag(request, reply, {
+            body: buildNotePage(upload, id, baseUrl, siteName),
+            contentType: "text/html; charset=utf-8",
+            cacheControl,
+            etagPrefix: `upload-note-html:${id}`
+        })
     }
 
     if (accept.includes("text/plain") && !accept.includes("text/html")) {
@@ -432,10 +490,20 @@ async function getUploadHandler(request: FastifyRequest, reply: FastifyReply) {
         } else {
             text = `${title}\n${count} file${count !== 1 ? "s" : ""} via ${siteName}`
         }
-        return reply.type("text/plain").send(text)
+        return sendWithEtag(request, reply, {
+            body: text,
+            contentType: "text/plain; charset=utf-8",
+            cacheControl,
+            etagPrefix: `upload-text:${id}`
+        })
     }
 
-    return reply.type("text/html").send(buildUploadPage(upload, id, baseUrl, siteName))
+    return sendWithEtag(request, reply, {
+        body: buildUploadPage(upload, id, baseUrl, siteName),
+        contentType: "text/html; charset=utf-8",
+        cacheControl,
+        etagPrefix: `upload-html:${id}`
+    })
 }
 
 async function ulinkHandler(request: FastifyRequest, reply: FastifyReply) {
@@ -499,11 +567,30 @@ async function directHandler(request: FastifyRequest, reply: FastifyReply) {
     reply.status(200).send({ id: upl.id, type: upl.type, url: `${base_url}/${upl.id}`, raw_url: `${base_url}/${upl.id}/0` })
 }
 
-async function sharexConfigHandler(request: FastifyRequest, reply: FastifyReply) {
+export async function sharexConfigHandler(request: FastifyRequest, reply: FastifyReply) {
+    reply.header("Content-Disposition", attachmentContentDisposition(sharexFilename(envs.SITE_NAME)))
+    return sendWithEtag(request, reply, {
+        body: JSON.stringify(sharexConfig(publicBaseUrl(request), envs.SITE_NAME), null, 2),
+        contentType: "application/json; charset=utf-8",
+        cacheControl: "public, max-age=3600",
+        etagPrefix: "sharex"
+    })
+}
+
+function sendWithEtag(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    options: { body: string, contentType: string, cacheControl: string, etagPrefix: string }
+) {
+    const etag = strongEtag(`${options.etagPrefix}:${options.body}`)
     reply
-        .header("Content-Type", "application/json; charset=utf-8")
-        .header("Content-Disposition", attachmentContentDisposition(sharexFilename(envs.SITE_NAME)))
-        .send(JSON.stringify(sharexConfig(publicBaseUrl(request), envs.SITE_NAME), null, 2))
+        .header("Cache-Control", options.cacheControl)
+        .header("ETag", etag)
+
+    if (ifNoneMatchMatches(request.headers?.["if-none-match"], etag))
+        return reply.status(304).send()
+
+    return reply.type(options.contentType).send(options.body)
 }
 
 function publicBaseUrl(request: FastifyRequest): string {
@@ -589,7 +676,8 @@ async function upload_settle<T extends { upl: { id: string, type: string }, file
     return result
 }
 
-async function askMaxFileUploadSizeHandler(request: FastifyRequest, reply: FastifyReply) {
+export async function askMaxFileUploadSizeHandler(request: FastifyRequest, reply: FastifyReply) {
+    reply.header("Vary", "X-Upload-Token")
     const supplied = token_header_get(request)
     let token: UploadTokenDB | null = null
     if (supplied !== undefined) {
@@ -608,14 +696,23 @@ async function askMaxFileUploadSizeHandler(request: FastifyRequest, reply: Fasti
     }
 
     const limits = token_limits_effective(token, getStorageFree())
-    reply.status(200).send({ 
-        maxsize: limits.max_bytes_total, 
+    const payload = {
+        maxsize: limits.max_bytes_total,
         maxsizeperfile: limits.max_bytes_per_file,
         maxcount: limits.max_files,
         max_title_length: envs.MAX_TITLE_LENGTH_PER_UPLOAD,
         max_desc_length: envs.MAX_DESC_LENGTH_PER_UPLOAD,
         max_note_length: envs.MAX_NOTE_LENGTH,
         ...(token ? { token: token_limits_info(token) } : {})
+    }
+    if (token)
+        return reply.status(200).header("Cache-Control", "no-store").send(payload)
+
+    return sendWithEtag(request, reply, {
+        body: JSON.stringify(payload),
+        contentType: "application/json; charset=utf-8",
+        cacheControl: "public, no-cache",
+        etagPrefix: "maxfsize"
     })
 }
 
