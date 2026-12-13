@@ -126,8 +126,13 @@
 		outline: none;
 	}
 
+	/* equal columns as wide as the widest button, so a long label ("Screenshots", or a wider
+	   fallback font) keeps its side padding instead of running into the border */
 	.header-buttons {
-		display: flex;
+		flex: none;
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: 1fr;
 		gap: 0.75rem;
 	}
 
@@ -138,9 +143,13 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.6rem;
-		width: 9rem;
+		width: 100%;
+		min-width: 9rem;
 		height: 3.25rem;
+		margin: 0;
+		padding: 0 1.1rem;
 		box-sizing: border-box;
+		white-space: nowrap;
 		color: #9e9699;
 		border: 1px solid #5b5357;
 		font-size: 0.95rem;
@@ -197,7 +206,9 @@
 		/* icon-only squares */
 		.header-buttons :global(.header-button) {
 			width: 3rem;
+			min-width: 0;
 			height: 3rem;
+			padding: 0;
 		}
 
 		.header-buttons :global(.header-button span) {

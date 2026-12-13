@@ -10,9 +10,9 @@ const out = path.join(here, '../client/static/tutorials')
 const only = process.argv.slice(2)
 
 // a frame from each video's final step, so the poster already shows the result
-const POSTER_FRAME = { sharex: 290, linux: 290, macos: 410, iphone: 250 }
+const POSTER_FRAME = { sharex: 430, linux: 455, macos: 525, iphone: 720 }
 
-const serveUrl = await bundle({ entryPoint: path.join(here, 'src/index.ts') })
+const serveUrl = await bundle({ entryPoint: path.join(here, 'src/index.ts'), publicDir: path.join(here, 'public') })
 
 for (const id of Object.keys(POSTER_FRAME)) {
     if (only.length && !only.includes(id)) continue

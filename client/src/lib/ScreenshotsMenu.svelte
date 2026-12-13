@@ -32,13 +32,13 @@
         {
             id: 'sharex',
             label: 'ShareX',
-            description: 'Download the ShareX config, open it and accept femboyz.cloud as your uploader, then press Print Screen and select an area. The link is copied.',
+            description: 'Download the ShareX config and open it, then click Yes to make femboyz.cloud your uploader. Under After capture tasks turn on Upload image to host. Press Ctrl + Print Screen and select an area. The link is copied.',
             action: { kind: 'download', href: new URL('api/v2/direct/sharex.sxcu', apiBase).toString(), label: 'Download ShareX config' }
         },
         {
             id: 'linux',
             label: 'Linux',
-            description: 'Copy the command, add it as a custom keyboard shortcut, then press that key and select an area. The link is copied.',
+            description: 'Copy the command. In Settings, Keyboard, View and Customize Shortcuts, Custom Shortcuts, add a shortcut with the command and set it to Ctrl + Print (Print alone is taken). Press it, select an area and press Enter. The link is copied.',
             action: {
                 kind: 'copy',
                 label: 'Copy command',
@@ -49,7 +49,7 @@
         {
             id: 'macos',
             label: 'macOS',
-            description: 'Copy the command. In the Shortcuts app click plus, add a Run Shell Script action and paste the command into it. Open Details and add a keyboard shortcut. Press it and select an area; the link is copied. Shortcuts needs Settings, Advanced, Allow Running Scripts turned on once.',
+            description: 'Copy the command. In the Shortcuts app click plus, add a Run Shell Script action and paste the command into it. Click the info button, then Add Keyboard Shortcut, and press your keys, for example Control Shift 2. In Shortcuts Settings, Advanced, turn on Allow Running Scripts. Press the shortcut and select an area; the link is copied.',
             action: {
                 kind: 'copy',
                 label: 'Copy command',
@@ -61,7 +61,7 @@
         {
             id: 'iphone',
             label: 'iPhone',
-            description: 'In Shortcuts, chain Take Screenshot, Get Contents of URL (this URL, POST, Form with a File field named file), Get Dictionary Value for url, and Copy to Clipboard. Run it and the link is copied.',
+            description: 'Copy the URL. In Shortcuts tap plus and add Take Screenshot, then Get Contents of URL with this URL; under Show More set Method to POST, Request Body to Form, and add a File field named file set to Screenshot. Add Get Dictionary Value for the key url, then Copy to Clipboard. Run it and tap Always Allow; the link is copied. Back Tap or the Action button can run it.',
             action: { kind: 'copy', label: 'Copy URL', text: directUrl }
         }
     ])
